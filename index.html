@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>플레이팀</title>
+<meta name="claude:search" content="플레이팀은 QR코드와 4자리 방 코드로 모이는 운동회 스타일 실시간 팀대항 웹게임 프로토타입입니다. 진행자 전광판과 참가자 폰 화면을 함께 보며 연타 달리기, 함성 데시벨, 7.77초 눈감고 멈추기를 가상 참가자 15명과 테스트합니다. 밝은 하늘색 바탕에 청홍녹황 팀 색을 씁니다. 파티 게임, 사내 운동회 앱과 비슷합니다.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+:root{--bg:#EAF2FA;--card:#fff;--ink:#14213D;--mute:#64748B;--line:#D3DEEA;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0E1726;--card:#17233A;--ink:#EAF0FA;--mute:#93A3BD;--line:#2A3A57}}
+:root[data-theme="dark"]{--bg:#0E1726;--card:#17233A;--ink:#EAF0FA;--mute:#93A3BD;--line:#2A3A57}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--bg);color:var(--ink);font-family:'Noto Sans KR',sans-serif;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.fd{font-family:'Jua','Noto Sans KR',sans-serif}.nz{user-select:none;-webkit-user-select:none}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.btn{padding:.45rem .9rem;border-radius:10px;font-weight:700;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.btn.on{background:var(--ink);color:var(--bg)}.btn:disabled{opacity:.4}
+.go{background:#F97316;color:#fff;border:0}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef}=React;
+const TEAMS=[{n:'청팀',c:'#2563EB'},{n:'홍팀',c:'#E11D48'},{n:'녹팀',c:'#16A34A'},{n:'황팀',c:'#CA8A04'}];
+const NAMES='민준 서연 도윤 하은 지호 수아 예준 지우 시우 채원 현우 다은 건우 소율 준서'.split(' ');
+const TOT=7.77,rnd=Math.random,gauss=()=>(rnd()+rnd()+rnd()-1.5)*1.6;
+// 전역 방 상태(프로토타입). 실서비스에서는 서버 소켓 상태로 대체
+const R={mode:'team',bots:true,me:null,phase:'lobby',gi:0,t0:0,cnt:3,live:{},stops:{},res:null,tot:{},
+ bl:NAMES.map((n,i)=>({id:'b'+i,name:n,team:i%4,bot:1,s:.6+rnd()*.8}))};
+const rawList=()=>[...(R.me?[R.me]:[]),...(R.bots?R.bl:[])];
+const plist=()=>{const a=rawList();return R.only?a.filter(p=>R.only.includes(p.id)):a};
+// 출전 인원 제한(cap): 팀전은 팀당 cap/4명, 개인전은 앞에서 cap명 (내 폰 참가자가 항상 먼저 포함)
+const capSel=n=>{const a=rawList(),o=[],c={};if(R.mode==='team')a.forEach(p=>{c[p.team]=(c[p.team]||0)+1;if(c[p.team]<=n/4)o.push(p.id)});else a.slice(0,n).forEach(p=>o.push(p.id));return o};
+const keyOf=p=>R.mode==='team'?'t'+p.team:p.id;
+const info=k=>{if(R.mode==='team'&&k[0]==='t')return{n:TEAMS[+k[1]].n,c:TEAMS[+k[1]].c};const p=rawList().find(x=>x.id===k)||{};return{n:p.name||k,c:TEAMS[p.team||0].c}};
+const groups=()=>{const m={};plist().forEach(p=>(m[keyOf(p)]=m[keyOf(p)]||[]).push(p));return Object.keys(m).sort().map(k=>({k,...info(k),ps:m[k]}))};
+const avg=(g,f)=>g.ps.reduce((s,p)=>s+f(p),0)/g.ps.length;
+const el=()=>(performance.now()-R.t0)/1000;
+
+/* ===== 종목 레지스트리: 새 게임은 이 배열에 객체 하나만 추가하면 탭이 생깁니다 =====
+ id,n(이름),e(이모지),dur(초),hi(높을수록 우승),d(설명),init,bot,end,val,fmt,Board(전광판),Phone(폰 조작) */
+function TapBoard(){return <div className="space-y-1.5">{groups().map(g=>{const a=Math.min(100,avg(g,p=>R.live[p.id]||0));return <div key={g.k} className="relative h-8 rounded" style={{background:g.c+'22'}}>
+ <div className="absolute right-0 inset-y-0 w-2 bg-[repeating-linear-gradient(0deg,#000_0_4px,#fff_4px_8px)]"/>
+ <b className="absolute left-1.5 top-1 text-xs" style={{color:g.c}}>{g.n}</b>
+ <div className="absolute top-0 text-2xl leading-8" style={{left:a*.9+'%',transition:'left .1s linear'}}>🏃</div></div>})}</div>}
+function ShoutBoard(){return <div className="space-y-2">{groups().map(g=>{const a=avg(g,p=>R.live[p.id]||0);return <div key={g.k} className="flex items-center gap-2"><b className="w-16 text-sm truncate" style={{color:g.c}}>{g.n}</b>
+ <div className="flex-1 h-6 rounded bg-[var(--line)]"><div className="h-full rounded" style={{width:Math.max(0,(a-40)/70*100)+'%',background:g.c}}/></div><span className="w-20 text-right tabular-nums fd">{a.toFixed(1)}dB</span></div>})}</div>}
+function StopBoard(){const n=Object.keys(R.stops).length,N=plist().length,e=el();return <div className="text-center py-6">
+ <div className="fd text-7xl tabular-nums">{e<2.5?e.toFixed(2):'??.??'}</div><p className="text-[var(--mute)] mt-1">목표 7.77초</p>
+ <div className="mx-auto mt-4 max-w-md h-4 rounded bg-[var(--line)]"><div className="h-full rounded bg-[#F97316]" style={{width:n/N*100+'%'}}/></div><p className="mt-2 fd text-xl">{n} / {N}명 정지 완료</p></div>}
+
+function TapPhone(){return <div className="h-full flex flex-col items-center justify-center gap-5">
+ <div className="fd text-6xl tabular-nums">{R.live.me||0}<span className="text-2xl">회</span></div>
+ <button onPointerDown={e=>{e.preventDefault();if(R.phase==='play')R.live.me=(R.live.me||0)+1}} className="w-56 h-56 rounded-full fd text-3xl text-white active:scale-95 shadow-[0_10px_0_rgba(0,0,0,.25)]" style={{background:TEAMS[R.me.team].c}}>탭탭탭!</button>
+ <p className="text-sm text-[var(--mute)]">남은 시간 {Math.max(0,15-el()).toFixed(1)}초</p></div>}
+function ShoutPhone(){
+ const [err,setErr]=useState(''),[lv,setLv]=useState(40),bst=useRef(40),mic=useRef(0);
+ useEffect(()=>{let st,ctx,ivm;
+  (async()=>{try{st=await navigator.mediaDevices.getUserMedia({audio:true});ctx=new(window.AudioContext||window.webkitAudioContext)();
+   const an=ctx.createAnalyser();an.fftSize=1024;ctx.createMediaStreamSource(st).connect(an);const b=new Float32Array(1024);
+   ivm=setInterval(()=>{an.getFloatTimeDomainData(b);let s=0;for(const x of b)s+=x*x;const r=Math.sqrt(s/b.length);mic.current=Math.max(30,Math.min(110,20*Math.log10(r+1e-6)+100))},50)}
+   catch(e){setErr('마이크를 쓸 수 없어요. 아래 터치 부스터로 참여하세요.')}})();
+  const iv=setInterval(()=>{bst.current=Math.max(40,bst.current-1.2);const c=Math.max(mic.current,bst.current);setLv(c);if(R.phase==='play')R.live.me=Math.max(R.live.me||0,c)},50);
+  return()=>{clearInterval(iv);clearInterval(ivm);st&&st.getTracks().forEach(t=>t.stop());ctx&&ctx.close()}},[]);
+ return <div className="h-full flex flex-col items-center justify-center gap-3 px-4 text-center">
+  <div className="fd text-5xl tabular-nums">{lv.toFixed(0)}<span className="text-xl">dB</span></div>
+  <div className="w-full h-5 rounded bg-[var(--line)]"><div className="h-full rounded bg-[#F97316]" style={{width:Math.max(0,(lv-40)/70*100)+'%'}}/></div>
+  <p className="text-sm">내 최고 {(R.live.me||0).toFixed(1)}dB (상대값)</p>
+  <p className="text-sm text-[var(--mute)]">{err||'마이크에 대고 힘껏 소리치세요!'}</p>
+  <button onPointerDown={e=>{e.preventDefault();bst.current=Math.min(80,bst.current+5)}} className="btn go fd text-2xl w-48 h-28 active:scale-95">터치 부스터</button></div>}
+function StopPhone(){const e=el(),d=R.stops.me!=null;return <div className="h-full flex flex-col items-center justify-center gap-5 px-4 text-center">
+ <div className="fd text-6xl tabular-nums">{!d&&e<2.5?e.toFixed(2):'??.??'}</div>
+ <p className="text-sm text-[var(--mute)]">{d?'정지 완료! 결과 발표를 기다려요':'눈을 감고 감으로 7.77초에 멈추세요'}</p>
+ <button disabled={d} onPointerDown={e2=>{e2.preventDefault();if(R.phase==='play'&&!d)R.stops.me=el()}} className="w-52 h-52 rounded-full fd text-4xl text-white disabled:opacity-40 active:scale-95 shadow-[0_10px_0_rgba(0,0,0,.25)]" style={{background:TEAMS[R.me.team].c}}>멈춰!</button></div>}
+
+const GAMES=[
+{id:'tap',n:'100m 터치 연타',e:'🏃',dur:15,hi:1,cap:8,d:'올림픽 경기장 100m 트랙! 15초 동안 대형 버튼을 연타해 결승선(100회)으로 달려요. 8명이 출전해요(팀전은 팀당 2명).',
+ init:p=>{R.live[p.id]=0},bot:b=>{if(rnd()<b.s*.28)R.live[b.id]++},end:e=>e>=15,val:p=>R.live[p.id]||0,fmt:v=>Math.round(v)+'회',Board:TapBoard,Phone:TapPhone},
+{id:'shout',n:'함성 데시벨 대결',e:'📣',dur:10,hi:1,d:'10초 동안 마이크로 최고 데시벨을 재요. 마이크가 안 되면 터치 부스터를 쓰세요.',
+ init:p=>{R.live[p.id]=0},bot:b=>{R.live[b.id]=Math.max(R.live[b.id],55+rnd()*30*(.7+.3*b.s))},end:e=>e>=10,val:p=>R.live[p.id]||0,fmt:v=>v.toFixed(1)+'dB',Board:ShoutBoard,Phone:ShoutPhone},
+{id:'stop',n:'7.77초 눈감고 멈추기',e:'⏱️',dur:12,hi:0,d:'2.5초 뒤 스톱워치가 ??.??로 가려져요. 감으로 7.77초에 가장 가깝게 멈추세요.',
+ init:p=>{R.live[p.id]=0;if(p.bot)p.tgt=Math.max(1,TOT+gauss()*.7)},bot:(b,e)=>{if(R.stops[b.id]==null&&e>=b.tgt)R.stops[b.id]=b.tgt},
+ end:e=>e>=12||plist().every(p=>R.stops[p.id]!=null),val:p=>Math.abs((R.stops[p.id]??12)-TOT),fmt:v=>v.toFixed(2)+'초 오차',Board:StopBoard,Phone:StopPhone}];
+
+/* ===== 종목 4~6 (기존 종목 코드는 그대로, GAMES.push로 추가) ===== */
+const QS={ox:[{q:'문어의 심장은 3개다.',a:'O'},{q:'번개는 같은 곳에 두 번 칠 수 없다.',a:'X'},{q:'바나나나무는 사실 나무가 아니라 풀이다.',a:'O'},{q:'금붕어의 기억력은 3초밖에 안 된다.',a:'X'},{q:'꿀은 오래 두어도 잘 상하지 않는다.',a:'O'}],
+ mc:[{q:'태양계에서 가장 큰 행성은?',o:['토성','목성','천왕성','해왕성'],a:1},{q:'훈민정음을 만든 왕은?',o:['태조','세종대왕','정조','영조'],a:1},{q:'물의 화학식은?',o:['CO2','O2','H2O','NaCl'],a:2},{q:'올림픽은 몇 년마다 열릴까?',o:['2년','3년','4년','5년'],a:2},{q:'세계에서 가장 높은 산은?',o:['K2','에베레스트','백두산','킬리만자로'],a:1}]};
+const ak=(p,i)=>p.id+'_'+i;
+const qpos=(g,e)=>{const S=g.qt+2,f=Math.floor(e/S),w=e-f*S;return{i:Math.min(f,Math.max(0,QS[g.id].length-1)),w,open:w<g.qt}};
+const answer=(p,g,i,c,w)=>{const k=ak(p,i),q=QS[g.id][i];if(!q||R.ans[k]!=null||w>=g.qt)return;R.ans[k]=c;if(c===q.a){const pt=100+Math.floor(g.qt-w)*10;R.got[k]=pt;R.live[p.id]=(R.live[p.id]||0)+pt}else R.got[k]=0};
+const quizInit=p=>{R.live[p.id]=0;R.ans={};R.got={}};
+const quizEnd=e=>{const g=GAMES[R.gi];return e>=QS[g.id].length*(g.qt+2)};
+const quizBot=(b,e)=>{const g=GAMES[R.gi],{i,w,open}=qpos(g,e),q=QS[g.id][i];if(!q||!open||R.ans[ak(b,i)]!=null||rnd()>.006*b.s)return;const ok=rnd()<.45+.25*b.s;answer(b,g,i,g.mc?(ok?q.a:(q.a+1+Math.floor(rnd()*3))%4):(ok?q.a:q.a==='O'?'X':'O'),w)};
+
+function QuizBoard(){const g=GAMES[R.gi],Q=QS[g.id],{i,w,open}=qpos(g,el()),q=Q[i];if(!q)return <p className="text-[var(--mute)]">문제가 없어요. 대기 화면에서 문제를 추가하세요.</p>;
+ const ps=plist(),n=ps.filter(p=>R.ans[ak(p,i)]!=null).length,cnt=c=>ps.filter(p=>R.ans[ak(p,i)]===c).length,opts=g.mc?[0,1,2,3]:['O','X'];
+ return <div className="space-y-3"><div className="flex items-center gap-3"><b className="fd text-lg">문제 {i+1}/{Q.length}</b><div className="flex-1 h-3 rounded bg-[var(--line)]"><div className="h-full rounded bg-[#F97316]" style={{width:(open?(g.qt-w)/g.qt:0)*100+'%'}}/></div><span className="fd text-xl tabular-nums w-16 text-right">{open?Math.ceil(g.qt-w)+'초':'공개'}</span></div>
+  <div className="fd text-3xl leading-snug py-2">{q.q}</div>
+  <div className={'grid gap-2 '+(g.mc?'sm:grid-cols-2':'grid-cols-2')}>{opts.map(c=><div key={c} className="rounded-xl p-3 text-white flex items-center gap-3" style={{background:g.mc?TEAMS[c].c:c==='O'?'#2563EB':'#E11D48',opacity:!open&&c!==q.a?.3:1,outline:!open&&c===q.a?'4px solid var(--ink)':'none'}}><span className="fd text-4xl">{g.mc?c+1:c}</span><span className="flex-1 fd text-xl">{g.mc?q.o[c]:''}</span>{!open&&<b className="text-lg">{cnt(c)}명</b>}</div>)}</div>
+  <p className="text-sm text-[var(--mute)]">응답 {n} / {ps.length}명 · 정답 +100점, 남은 초×10점 가산</p>
+  <div className="flex flex-wrap gap-2 text-sm">{groups().map(t=><span key={t.k} className="rounded px-2 py-1" style={{background:t.c+'22',color:t.c}}><b>{t.n}</b> {Math.round(avg(t,p=>R.live[p.id]||0))}점</span>)}</div></div>}
+function QuizPhone(){const g=GAMES[R.gi],{i,w,open}=qpos(g,el()),a=R.ans['me_'+i],got=R.got['me_'+i],n=QS[g.id].length,opts=g.mc?[0,1,2,3]:['O','X'];
+ return <div className="h-full flex flex-col p-3 gap-3"><div className="flex justify-between fd text-xl"><span>문제 {i+1}/{n}</span><span className="tabular-nums">{open?Math.ceil(g.qt-w)+'초':'정답 공개'}</span></div>
+  <div className={'flex-1 grid gap-3 '+(g.mc?'grid-cols-2':'grid-cols-1')}>{opts.map(c=><button key={c} disabled={a!=null||!open} onPointerDown={e=>{e.preventDefault();if(R.phase==='play'&&open&&a==null)answer(R.me,g,i,c,w)}} className="rounded-2xl fd text-8xl text-white active:scale-95" style={{background:g.mc?TEAMS[c].c:c==='O'?'#2563EB':'#E11D48',opacity:a!=null&&a!==c?.35:1,outline:a===c?'5px solid var(--ink)':'none',outlineOffset:2}}>{g.mc?c+1:c}</button>)}</div>
+  <p className="text-center h-6 font-bold">{!open?(got>0?'정답! +'+got+'점':a==null?'미응답':'오답'):a!=null?'제출 완료!':'골라요!'}</p></div>}
+
+function QEdit({g}){const [,s]=useState(0),Q=QS[g.id],up=()=>s(n=>n+1),inp='rounded border border-[var(--line)] bg-[var(--card)] px-2 py-1';
+ return <details className="rounded-lg border border-[var(--line)] p-2"><summary className="cursor-pointer font-bold text-sm">문제 편집 ({Q.length}개)</summary><div className="space-y-2 mt-2">
+  {Q.map((q,i)=><div key={i} className="flex flex-wrap gap-1 items-center text-sm"><span className="w-5">{i+1}</span><input className={inp+' flex-1 min-w-[10rem]'} value={q.q} onChange={e=>{q.q=e.target.value;up()}}/>
+   {g.mc?<>{q.o.map((t,k)=><input key={k} className={inp+' w-24'} value={t} onChange={e=>{q.o[k]=e.target.value;up()}}/>)}<select className={inp} value={q.a} onChange={e=>{q.a=+e.target.value;up()}}>{[0,1,2,3].map(k=><option key={k} value={k}>정답 {k+1}번</option>)}</select></>
+   :<button className="btn" onClick={()=>{q.a=q.a==='O'?'X':'O';up()}}>정답 {q.a}</button>}
+   <button className="btn" onClick={()=>{Q.splice(i,1);up()}}>삭제</button></div>)}
+  <button className="btn" onClick={()=>{Q.push(g.mc?{q:'새 문제',o:['보기1','보기2','보기3','보기4'],a:0}:{q:'새 문제',a:'O'});up()}}>＋ 문제 추가</button></div></details>}
+
+function BlowBoard(){return <div className="space-y-1.5 rounded-lg p-2 bg-gradient-to-b from-sky-300 to-blue-700">{groups().map(g=>{const a=Math.min(100,avg(g,p=>R.live[p.id]||0));return <div key={g.k} className="relative h-9 rounded bg-white/20"><b className="absolute left-1.5 top-2 text-xs text-white">{g.n}</b><div className="absolute right-0 inset-y-0 w-1.5 bg-white/80"/><div className="absolute top-0 text-3xl leading-9" style={{left:a*.9+'%',transition:'left .1s linear',filter:'drop-shadow(0 0 3px '+g.c+')'}}>⛵</div></div>})}</div>}
+function BlowPhone(){const [msg,setMsg]=useState(''),[lv,setLv]=useState(0),fan=useRef(0),mic=useRef(0),ly=useRef(null);
+ useEffect(()=>{let st,ctx,ivm;
+  (async()=>{try{st=await navigator.mediaDevices.getUserMedia({audio:true});ctx=new(window.AudioContext||window.webkitAudioContext)();const an=ctx.createAnalyser();an.fftSize=1024;ctx.createMediaStreamSource(st).connect(an);
+   const b=new Uint8Array(an.frequencyBinCount),nb=Math.max(2,Math.round(300/(ctx.sampleRate/1024)));
+   ivm=setInterval(()=>{an.getByteFrequencyData(b);let s=0;for(let k=1;k<=nb;k++)s+=b[k];mic.current=Math.max(0,Math.min(1,(s/nb-70)/110))},50)}
+   catch(e){setMsg('마이크를 쓸 수 없어요. 아래 패드를 위아래로 쓸어 부채질하세요.')}})();
+  const iv=setInterval(()=>{fan.current*=.85;const c=Math.max(mic.current,fan.current);setLv(c);if(R.phase==='play')R.live.me=(R.live.me||0)+c*.5},50);
+  return()=>{clearInterval(iv);clearInterval(ivm);st&&st.getTracks().forEach(t=>t.stop());ctx&&ctx.close()}},[]);
+ return <div className="h-full flex flex-col items-center justify-center gap-3 px-4 text-center"><div className="text-5xl">⛵</div>
+  <div className="w-full h-4 rounded bg-[var(--line)]"><div className="h-full rounded bg-[#2563EB]" style={{width:Math.min(100,R.live.me||0)+'%'}}/></div>
+  <div className="w-full h-3 rounded bg-[var(--line)]"><div className="h-full rounded bg-[#F97316]" style={{width:lv*100+'%'}}/></div><p className="text-sm">바람 세기</p>
+  <p className="text-sm text-[var(--mute)]">{msg||'마이크에 후~ 바람을 불어요. 부채질(패드 스와이프)도 돼요.'}</p>
+  <div className="w-full h-36 rounded-2xl grid place-items-center text-6xl text-white fd" style={{background:TEAMS[R.me.team].c,touchAction:'none'}}
+   onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);ly.current=e.clientY;fan.current=Math.min(1,fan.current+.3)}}
+   onPointerMove={e=>{if(ly.current!=null){fan.current=Math.min(1,fan.current+Math.abs(e.clientY-ly.current)/60);ly.current=e.clientY}}}
+   onPointerUp={()=>{ly.current=null}} onPointerCancel={()=>{ly.current=null}}>🌬️</div></div>}
+
+GAMES.push(
+{id:'ox',n:'스피드 OX 퀴즈',e:'⭕',qt:10,get dur(){return QS.ox.length*12},hi:1,d:'문제마다 10초 안에 O/X 선택! 정답 100점 + 남은 초×10점. 폰에는 O/X 버튼만 보여요.',init:quizInit,bot:quizBot,end:quizEnd,val:p=>R.live[p.id]||0,fmt:v=>Math.round(v)+'점',Board:QuizBoard,Phone:QuizPhone},
+{id:'blow',n:'입김 배 경주',e:'⛵',dur:15,hi:1,d:'15초 동안 폰 마이크에 바람을 불면 팀 돛단배가 전진해요. 마이크가 안 되면 패드를 쓸어 부채질!',init:p=>{R.live[p.id]=0},bot:b=>{R.live[b.id]+=rnd()*.4*b.s},end:e=>e>=15,val:p=>R.live[p.id]||0,fmt:v=>Math.round(v)+'해리',Board:BlowBoard,Phone:BlowPhone},
+{id:'mc',n:'상식 퀴즈 (4지선다)',e:'🧠',qt:15,mc:1,get dur(){return QS.mc.length*17},hi:1,d:'전광판에 문제와 보기 1~4번이 뜨고, 폰에는 번호 버튼만 나와요. 정답 100점 + 남은 초×10점.',init:quizInit,bot:quizBot,end:quizEnd,val:p=>R.live[p.id]||0,fmt:v=>Math.round(v)+'점',Board:QuizBoard,Phone:QuizPhone});
+
+/* ===== 종목 7~9: 물리(알까기·컬링)와 오리 추첨. 기존 종목 코드는 그대로 ===== */
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),teamOf=id=>(plist().find(p=>p.id===id)||{}).team;
+const phys=(L,fr,th,r,out,hit)=>{for(let s=0;s<4;s++){const A=L.filter(a=>a.alive);
+ A.forEach(a=>{a.x+=a.vx/80;a.y+=a.vy/80;a.vx*=fr;a.vy*=fr;if(Math.hypot(a.vx,a.vy)<th)a.vx=a.vy=0});
+ for(let i=0;i<A.length;i++)for(let j=i+1;j<A.length;j++){const a=A[i],b=A[j],d=dist(a,b);if(d<2*r&&d>0){const nx=(b.x-a.x)/d,ny=(b.y-a.y)/d,rv=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny,sa=Math.hypot(a.vx,a.vy),sb=Math.hypot(b.vx,b.vy),o=(2*r-d)/2;
+  a.x-=nx*o;a.y-=ny*o;b.x+=nx*o;b.y+=ny*o;
+  if(rv>0){if(sa>sb)b.last=a.last;else a.last=b.last;a.vx-=rv*nx*.95;a.vy-=rv*ny*.95;b.vx+=rv*nx*.95;b.vy+=rv*ny*.95}}}
+ A.forEach(a=>{if(out(a)){a.alive=0;hit(a)}})}};
+const Chips=()=><div className='flex flex-wrap gap-2 text-sm'>{groups().map(t=><span key={t.k} className='rounded px-2 py-1' style={{background:t.c+'22',color:t.c}}><b>{t.n}</b> {Math.round(avg(t,p=>R.live[p.id]||0))}점</span>)}</div>;
+
+/* 종목 7 · 미니 알까기 */
+const AR=32,canShoot=(id,s)=>s.alive&&(R.mode==='team'?s.team===teamOf(id):s.own===id),foe=(s,id)=>R.mode==='team'?s.team!==teamOf(id):s.own!==id;
+const alkInit=p=>{R.live[p.id]=0;if(p.id!==plist()[0].id)return;const gs=groups(),st=[];
+ if(R.mode==='team')gs.forEach(g=>{const t=+g.k[1],h=t<2,c=[[500,800],[500,200],[200,500],[800,500]][t];for(let j=-1;j<2;j++)st.push({id:st.length,x:c[0]+(h?j*150:0),y:c[1]+(h?0:j*150),vx:0,vy:0,team:t,own:null,alive:1,last:null})});
+ else gs.forEach((g,i)=>{const a=i/gs.length*6.283;st.push({id:st.length,x:500+330*Math.cos(a),y:500+330*Math.sin(a),vx:0,vy:0,team:g.ps[0].team,own:g.ps[0].id,alive:1,last:null})});
+ R.alk={st,shots:{}}};
+const alkEnd=e=>{const A=R.alk;A&&phys(A.st,.97,15,AR,a=>a.x<0||a.x>1000||a.y<0||a.y>1000,a=>{if(a.last!=null&&foe(a,a.last))R.live[a.last]=(R.live[a.last]||0)+1});return e>=40};
+const shoot=(id,sid,ux,uy,d)=>{const A=R.alk,s=A&&A.st[sid];if(R.phase!=='play'||!s||!canShoot(id,s)||(A.shots[id]||0)>=3||Math.hypot(s.vx,s.vy)>0)return;A.shots[id]=(A.shots[id]||0)+1;const v=Math.min(d,200)*8;s.vx=ux*v;s.vy=uy*v;s.last=id};
+const alkBot=b=>{const A=R.alk;if(!A||rnd()>.015*b.s||(A.shots[b.id]||0)>=3)return;const m=A.st.filter(s=>canShoot(b.id,s)),s=m[Math.floor(rnd()*m.length)];if(!s)return;const a=Math.atan2(500-s.y,500-s.x)+(rnd()-.5)*1.4;shoot(b.id,s.id,Math.cos(a),Math.sin(a),60+rnd()*140)};
+function AlkSvg({A,sel,cur,mine,...h}){return <svg viewBox='0 0 1000 1000' className='w-full rounded-lg' style={{background:'#E3B66B',touchAction:'none'}} {...h}>
+ <path d={Array.from({length:9},(_,i)=>'M'+i*125+' 0V1000M0 '+i*125+'H1000').join('')} stroke='#8A5A1A' strokeWidth='3' fill='none'/>
+ {sel&&cur&&<line x1={sel.x} y1={sel.y} x2={sel.x*2-cur.x} y2={sel.y*2-cur.y} stroke='#14213D' strokeWidth='8' strokeDasharray='20 14'/>}
+ {A.st.filter(s=>s.alive).map(s=><circle key={s.id} cx={s.x} cy={s.y} r={AR} fill={TEAMS[s.team].c} stroke={mine&&canShoot('me',s)?'#fff':'#14213D'} strokeWidth='7'/>)}</svg>}
+function AlkBoard(){const A=R.alk;if(!A)return null;return <div className='space-y-2'><div className='max-w-[520px] mx-auto'><AlkSvg A={A}/></div><Chips/><p className='text-sm text-[var(--mute)]'>상대 돌을 판 밖으로 밀어내면 1점!</p></div>}
+function AlkPhone(){const A=R.alk,[sel,setSel]=useState(null),[cur,setCur]=useState(null);if(!A)return null;
+ const pt=e=>{const r=e.currentTarget.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*1000,y:(e.clientY-r.top)/r.height*1000}},left=3-(A.shots.me||0),s=sel!=null?A.st[sel]:null;
+ return <div className='h-full flex flex-col justify-center gap-2 p-2'><AlkSvg A={A} sel={s} cur={cur} mine={true}
+  onPointerDown={e=>{const p=pt(e),f=A.st.find(t=>canShoot('me',t)&&dist(t,p)<70);if(f){e.currentTarget.setPointerCapture(e.pointerId);setSel(f.id);setCur(p)}}}
+  onPointerMove={e=>{if(sel!=null)setCur(pt(e))}}
+  onPointerUp={()=>{if(s&&cur){const dx=s.x-cur.x,dy=s.y-cur.y,d=Math.hypot(dx,dy);if(d>25&&left>0)shoot('me',s.id,dx/d,dy/d,d)}setSel(null);setCur(null)}}/>
+  <p className='text-center text-sm'>남은 샷 {left}회. 흰 테두리 돌을 눌러 뒤로 당겼다 놓으세요.</p></div>}
+
+/* 종목 8 · 미니 컬링 (투구 1회, 30초 안에) */
+const CR=26,HC={x:300,y:220},ch=s=>dist(s,HC);
+const curInit=p=>{R.live[p.id]=0;if(p.id===plist()[0].id)R.cur={st:[],th:{}}};
+const curEnd=e=>{const C=R.cur;if(C){phys(C.st,.992,8,CR,a=>a.x<0||a.x>600||a.y<0,()=>{});C.st.forEach(s=>{if(s.alive&&!s.vx&&!s.vy&&s.y>700)s.alive=0})}return e>=40};
+const throwC=(id,ux,uy,d)=>{const C=R.cur;if(R.phase!=='play'||!C||C.th[id]||el()>30)return;C.th[id]=1;const y=-Math.max(.35,Math.abs(uy)),n=Math.hypot(ux,y),v=Math.min(d,200)*3.2;C.st.push({id:C.st.length,x:300,y:900,vx:ux/n*v,vy:y/n*v,team:teamOf(id),own:id,alive:1,last:null})};
+const curBot=b=>{const C=R.cur;if(!C||C.th[b.id]||el()>29||rnd()>.012*b.s)return;const a=-Math.PI/2+(rnd()-.5)*.25;throwC(b.id,Math.cos(a),Math.sin(a),110+rnd()*55)};
+const curVal=p=>{const C=R.cur;if(!C)return 0;const L=C.st.filter(s=>s.alive).sort((a,b)=>ch(a)-ch(b)),i=L.findIndex(s=>s.own===p.id);return i<0?0:C.st.length-i};
+function CurlSvg({C,aim,...h}){return <svg viewBox='0 0 600 1100' className='w-full rounded-lg' style={{background:'#DDF1F9',touchAction:'none'}} {...h}>
+ {[[150,'#93C5FD'],[100,'#fff'],[50,'#FCA5A5'],[18,'#fff']].map(([r,c])=><circle key={r} cx='300' cy='220' r={r} fill={c}/>)}
+ <path d='M300 0V1100' stroke='#94A3B8' strokeWidth='2'/><path d='M0 700H600' stroke='#EF4444' strokeWidth='5' strokeDasharray='24 12'/>
+ <circle cx='300' cy='900' r={CR} fill='none' stroke='#94A3B8' strokeWidth='4' strokeDasharray='8 8'/>
+ {aim&&<line x1={aim.a.x} y1={aim.a.y} x2={aim.b.x} y2={aim.b.y} stroke='#14213D' strokeWidth='6'/>}
+ {C.st.filter(s=>s.alive).map(s=><g key={s.id}><circle cx={s.x} cy={s.y} r={CR} fill={TEAMS[s.team].c} stroke='#14213D' strokeWidth='5'/><circle cx={s.x} cy={s.y} r='9' fill='#fff'/></g>)}</svg>}
+function CurlBoard(){const C=R.cur;if(!C)return null;const L=C.st.filter(s=>s.alive).sort((a,b)=>ch(a)-ch(b));
+ return <div className='space-y-2'><div className='max-w-[260px] mx-auto'><CurlSvg C={C}/></div><p className='text-center text-sm'>투구 {Object.keys(C.th).length}/{plist().length}명 · 현재 1위 <b>{L[0]?info(R.mode==='team'?'t'+L[0].team:L[0].own).n:'-'}</b> (하우스 중심에 가까운 순)</p></div>}
+function CurlPhone(){const C=R.cur,[a,setA]=useState(null);if(!C)return null;
+ const pt=e=>{const r=e.currentTarget.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*600,y:(e.clientY-r.top)/r.height*1100}},done=C.th.me,d=a?Math.hypot(a.a.x-a.b.x,a.a.y-a.b.y):0;
+ return <div className='h-full flex flex-col justify-center gap-2 p-2'><CurlSvg C={C} aim={a}
+  onPointerDown={e=>{if(done)return;e.currentTarget.setPointerCapture(e.pointerId);const p=pt(e);setA({a:p,b:p})}}
+  onPointerMove={e=>{if(a)setA({a:a.a,b:pt(e)})}}
+  onPointerUp={()=>{if(a&&d>25)throwC('me',(a.a.x-a.b.x)/d,(a.a.y-a.b.y)/d,d);setA(null)}}/>
+  <p className='text-center text-sm'>{done?'투구 완료! 결과를 지켜보세요.':a?'파워 '+Math.round(Math.min(200,d)/2)+'%':'화면을 아래로 당겼다 놓으면 스톤이 위로 나가요 (1회)'}</p></div>}
+
+/* 종목 9 · 오리 경주 경품 추첨 (점수 없음) */
+R.lot={mode:'num',n:10,w:3};
+const duckInit=p=>{R.live[p.id]=0;if(p.id!==plist()[0].id)return;const L=R.lot,ent=L.mode==='num'?Array.from({length:L.n},(_,i)=>({l:String(i+1),id:null})):plist().slice(0,20).map(q=>({l:q.name,id:q.id}));
+ R.duck={d:ent.map((x,i)=>({...x,i,x:0,s:7+rnd()*2.4,m:0,u:0,f:null,c:'hsl('+i*47%360+' 70% 42%)'})),fin:[],W:Math.min(L.w,ent.length),t1:null}};
+const duckEnd=e=>{const D=R.duck;if(!D)return true;D.d.forEach(k=>{if(k.f!=null)return;if(k.m&&e>=k.u)k.m=0;if(!k.m){const r=rnd();if(r<.008){k.m=1;k.u=e+1.3}else if(r<.016){k.m=2;k.u=e+1.1}}
+ k.x+=k.s*(k.m===1?2.4:k.m===2?0:1)*.05;if(k.x>=100){k.f=e;D.fin.push(k);if(D.fin.length===D.W)D.t1=e}});return e>=45||(D.t1!=null&&e>=D.t1+1.5)};
+function DuckBoard(){const D=R.duck;if(!D)return null;const e=el();return <div className='space-y-1'>{D.d.map(k=><div key={k.i} className='relative h-6 rounded bg-[var(--line)] overflow-hidden'>
+ <div className='absolute right-0 inset-y-0 w-2 bg-[repeating-linear-gradient(0deg,#000_0_4px,#fff_4px_8px)]'/>
+ <div className='absolute top-0 leading-6 whitespace-nowrap' style={{left:Math.min(k.x,100)*.9+'%',transform:'rotate('+(k.m===2?0:Math.sin(e*14+k.i)*12)+'deg)'}}><span style={{fontSize:18}}>{k.m===2?'💫':'🦆'}</span><b className='text-[11px] text-white rounded px-1 ml-0.5' style={{background:k.c}}>{k.l}</b>{k.m===1&&'💨'}{k.f!=null&&<b className='text-xs ml-1'>{D.fin.indexOf(k)+1}등</b>}</div></div>)}</div>}
+function DuckPhone(){const D=R.duck,i=D?D.d.findIndex(k=>k.id==='me'):-1;return <div className='h-full grid place-items-center text-center p-6'><div><div className='text-6xl'>🦆</div><h3 className='fd text-2xl mt-2'>오리 경주 추첨 중!</h3><p className='text-[var(--mute)] mt-1'>전광판을 보세요.{i>=0&&' 내 오리는 '+(i+1)+'번이에요.'}</p></div></div>}
+function LotSet(){const [,s]=useState(0),L=R.lot,up=()=>s(n=>n+1),inp='rounded border border-[var(--line)] bg-[var(--card)] px-2 py-1 w-20';
+ return <div className='rounded-lg border border-[var(--line)] p-2 text-sm flex flex-wrap gap-2 items-center'>
+  <button className={'btn '+(L.mode==='num'?'on':'')} onClick={()=>{L.mode='num';up()}}>번호 추첨</button><button className={'btn '+(L.mode==='ppl'?'on':'')} onClick={()=>{L.mode='ppl';up()}}>참가자 추첨</button>
+  {L.mode==='num'&&<label>인원(1~20) <input type='number' min='1' max='20' className={inp} value={L.n} onChange={e=>{L.n=Math.max(1,Math.min(20,+e.target.value||1));up()}}/></label>}
+  <label>당첨 인원(1~3) <input type='number' min='1' max='3' className={inp} value={L.w} onChange={e=>{L.w=Math.max(1,Math.min(3,+e.target.value||1));up()}}/></label>
+  <span className='text-[var(--mute)]'>{L.mode==='num'?L.n+'마리':Math.min(20,plist().length)+'마리(참가자 이름)'} 출전</span></div>}
+function LotResult(){const D=R.duck,W=D.fin.slice(0,D.W);return <div className='relative overflow-hidden rounded-xl p-4 text-center text-white' style={{background:'linear-gradient(135deg,#7C3AED,#F97316)',minHeight:260}}>
+ <style>{'@keyframes pop{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.15)}100%{transform:scale(1);opacity:1}}@keyframes fall{from{transform:translateY(-30px)}to{transform:translateY(340px)}}'}</style>
+ {Array.from({length:16},(_,i)=><span key={i} className='absolute top-0 text-2xl' style={{left:i*6.4+2+'%',animation:'fall '+(2+i%4*.6)+'s linear '+i%5*.3+'s infinite'}}>{['🎉','✨','🎊','⭐'][i%4]}</span>)}
+ <h3 className='fd text-3xl relative'>🎉 경품 당첨 발표 🎉</h3>
+ <div className='relative flex flex-wrap justify-center gap-3 mt-4'>{W.map((k,i)=><div key={k.i} className='bg-white/95 text-[#14213D] rounded-2xl px-5 py-3' style={{animation:'pop .6s both '+i*.8+'s'}}><div className='text-sm'>{i+1}등</div><div className='text-5xl'>🦆</div><div className='fd text-3xl'>{R.lot.mode==='num'?k.l+'번':k.l}</div></div>)}</div>
+ <p className='relative mt-3 text-sm'>결승선을 통과한 순서대로 당첨자가 정해졌어요</p></div>}
+
+GAMES.push(
+{id:'alk',n:'미니 알까기',e:'⚫',dur:40,hi:1,d:'폰에서 내 돌을 눌러 뒤로 당겼다 놓으면 전광판에서 돌이 날아가요. 상대 돌을 판 밖으로 밀어내면 1점! (1인 3샷, 40초)',init:alkInit,bot:alkBot,end:alkEnd,val:p=>R.live[p.id]||0,fmt:v=>Math.round(v)+'점',Board:AlkBoard,Phone:AlkPhone},
+{id:'curl',n:'미니 컬링',e:'🥌',dur:40,hi:1,d:'폰 화면을 아래로 당겼다 놓아 스톤을 던져요(1회). 마찰로 서서히 멈추고, 하우스 중심에 가까운 순서로 점수를 받아요.',init:curInit,bot:curBot,end:curEnd,val:curVal,fmt:v=>Math.round(v)+'점',Board:CurlBoard,Phone:CurlPhone},
+{id:'duck',n:'오리 경주 경품 추첨',e:'🦆',lot:1,dur:45,hi:1,d:'추첨 인원과 당첨 인원을 정하고 시작하면 번호표 오리들이 달려요. 부스터와 넘어짐으로 역전도 일어나요. (점수에는 반영되지 않아요)',init:duckInit,bot:()=>{},end:duckEnd,val:p=>{const D=R.duck;return D&&D.fin.slice(0,D.W).some(k=>k.id===p.id)?1:0},fmt:v=>R.lot.mode==='ppl'?(v?'당첨! 🎉':'아쉽게 미당첨'):'전광판을 확인하세요',Board:DuckBoard,Phone:DuckPhone});
+
+/* ===== 종목 1 전광판 리뉴얼: 올림픽 경기장 + 원근 100m 트랙 + 입체 러너 8명 ===== */
+const lf=k=>258+26*k+.9*k*k;
+const TapBg=React.memo(()=>{const rows=[];
+ for(let r=0;r<7;r++){const sc=.8+r*.07,sp=16*sc,y=68+r*25,o=[];for(let i=0;i*sp<1020;i++){const x=i*sp+(r%2)*sp/2,h=(i*53+r*29)%360;
+  o.push(<g key={i} opacity={.75+r*.035}><circle cx={x} cy={y} r={5.2*sc} fill={'hsl('+h+' 55% '+(34+(i*7+r*5)%22)+'%)'}/><circle cx={x} cy={y-6.8*sc} r={3.5*sc} fill={['#F2C9A0','#D9A074','#9A6A47','#F5D6B8'][(i+r)%4]}/></g>)}
+  rows.push(<g key={r} className='crowd' style={{animationDelay:r*.12+'s'}}>{o}</g>)}
+ return <>
+ <defs><linearGradient id='sky' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stopColor='#162447'/><stop offset='1' stopColor='#3B5B8C'/></linearGradient>
+  <linearGradient id='stand' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stopColor='#222B3F'/><stop offset='1' stopColor='#46506B'/></linearGradient>
+  <linearGradient id='trk' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stopColor='#A8412B'/><stop offset='1' stopColor='#CF6445'/></linearGradient>
+  <linearGradient id='sh' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stopColor='#fff' stopOpacity='.4'/><stop offset='.5' stopColor='#fff' stopOpacity='0'/><stop offset='1' stopColor='#000' stopOpacity='.4'/></linearGradient>
+  <radialGradient id='glow'><stop offset='0' stopColor='#FFF6C8' stopOpacity='.9'/><stop offset='1' stopColor='#FFF6C8' stopOpacity='0'/></radialGradient></defs>
+ <rect width='1000' height='540' fill='url(#sky)'/><rect y='36' width='1000' height='202' fill='url(#stand)'/>
+ {[70,930].map(x=><g key={x}><circle cx={x} cy='26' r='60' fill='url(#glow)'/><rect x={x-22} y='10' width='44' height='20' rx='3' fill='#FFF6C8'/></g>)}
+ <text x='500' y='24' textAnchor='middle' fontSize='15' fill='#fff' fillOpacity='.7' letterSpacing='4'>PLAYTEAM STADIUM</text>
+ {rows}
+ {Array.from({length:8},(_,i)=><g key={i}><rect x={i*125} y='236' width='125' height='16' fill={['#E11D48','#2563EB','#16A34A','#CA8A04'][i%4]}/><text x={i*125+62} y='248' textAnchor='middle' fontSize='11' fontWeight='700' fill='#fff'>PLAYTEAM 100m</text></g>)}
+ <rect y='252' width='1000' height='288' fill='url(#trk)'/><rect y='526' width='1000' height='14' fill='#2F7D3A'/>
+ {Array.from({length:9},(_,k)=><line key={k} x1='0' x2='1000' y1={lf(k)} y2={lf(k)} stroke='#fff' strokeOpacity='.85' strokeWidth={1.5+k*.3}/>)}
+ <line x1='110' x2='110' y1={lf(0)} y2={lf(8)} stroke='#fff' strokeWidth='4'/>
+ {Array.from({length:8},(_,i)=>[0,1].map(a=>[0,1].map(b=><rect key={i+'_'+a+b} x={872+a*8} y={lf(i)+b*(lf(i+1)-lf(i))/2} width='8' height={(lf(i+1)-lf(i))/2} fill={(a+b)%2?'#111':'#fff'}/>)))}
+ {[.25,.5,.75].map(q=><g key={q}><line x1={110+q*770} x2={110+q*770} y1={lf(0)} y2={lf(8)} stroke='#fff' strokeOpacity='.35' strokeDasharray='8 8'/><text x={110+q*770} y='537' textAnchor='middle' fontSize='11' fill='#fff'>{q*100}m</text></g>)}
+ </>});
+function Runner({x,y,s,c,n,ph,run,name,hc,hs,sk}){const a=Math.sin(ph)*(run?42:4),b=Math.sin(ph+3.14)*(run?42:4),ln=run?12:3,L=(r,py,y1,y2,w,col)=><g transform={'rotate('+r+' 0 '+py+')'}><line x1='0' y1={y1} x2='0' y2={y2} stroke={col} strokeWidth={w} strokeLinecap='round'/></g>;
+ return <g transform={'translate('+x+' '+y+') scale('+s+')'}><ellipse cx='0' cy='1' rx='24' ry='6' fill='rgba(0,0,0,.35)'/>
+  <g transform={'rotate('+ln+' 0 -30)'}>{L(b,-30,-30,-3,8,sk[1])}{L(-a,-50,-50,-28,6,sk[1])}
+   <rect x='-8' y='-54' width='16' height='26' rx='8' fill={c}/><rect x='-8' y='-54' width='16' height='26' rx='8' fill='url(#sh)'/><rect x='-8' y='-34' width='16' height='10' rx='4' fill='#1F2937'/>
+   {L(a,-30,-30,-3,8,sk[0])}{L(-b,-50,-50,-28,6,sk[0])}
+   <Head hc={hc} hs={hs} sk={sk}/>
+   <rect x='-5' y='-49' width='10' height='9' rx='1' fill='#fff'/><text y='-41.5' textAnchor='middle' fontSize='8' fontWeight='700' fill='#111'>{n}</text></g>
+  <text y='-94' textAnchor='middle' fontSize='13' fontWeight='700' fill='#fff' stroke='#000' strokeWidth='3' paintOrder='stroke'>{name}</text></g>}
+function TapStadium(){const ref=useRef(null),ps=plist().slice().sort((a,b)=>a.team-b.team||(a.id<b.id?-1:1)).slice(0,8),rows=ps.map((p,i)=>({p,i,v:R.live[p.id]||0})),rk=[...rows].sort((a,b)=>b.v-a.v);
+ useTapAudio(rows);
+ return <div ref={ref} className='relative rounded-xl overflow-hidden bg-black'>
+  <style>{'.crowd{animation:bob .9s ease-in-out infinite alternate}@keyframes bob{to{transform:translateY(-3px)}}@media(prefers-reduced-motion:reduce){.crowd{animation:none}}'}</style>
+  <svg viewBox='0 0 1000 540' className='w-full block'><TapBg/>
+   {rows.map(({p,i,v})=>{const pr=Math.min(1,v/100);return <Runner key={p.id} x={110+pr*770} y={(lf(i)+lf(i+1))/2+8} s={(lf(i+1)-lf(i))/36} c={TEAMS[p.team].c} n={i+1} ph={v*.8} run={v>0&&pr<1&&R.phase==='play'} name={p.name} {...LOOK[Math.max(0,rawList().findIndex(q=>q.id===p.id))%8]}/>})}</svg>
+  <div className='absolute right-2 top-9 rounded-lg bg-black/55 text-white text-xs p-2 w-36'><b>실시간 순위</b>{rk.map((r,k)=><div key={r.p.id} className='flex items-center gap-1'><span className='w-4'>{k+1}</span><i className='w-2 h-2 rounded-full' style={{background:TEAMS[r.p.team].c}}/><span className='flex-1 truncate'>{r.p.name}</span><b className='tabular-nums'>{Math.round(Math.min(100,r.v))}m</b></div>)}</div>
+  <TapOverlay/><button className='absolute left-2 top-9 btn text-xs' onClick={()=>{try{ref.current.requestFullscreen()}catch(e){}}}>⛶ 전체 화면</button></div>}
+/* ===== 종목 1 추가: 다양한 러너 얼굴·머리, 배경 카운트다운, 총성·BGM·환호성(웹 오디오 합성, 외부 파일 없음) ===== */
+const LOOK=[{hc:'#2B1B12',hs:0,sk:['#E8B88A','#C99A70']},{hc:'#C0392B',hs:1,sk:['#F5D6B8','#D9B494']},{hc:'#F1C40F',hs:2,sk:['#F2C9A0','#D2A57C']},{hc:'#1B1B1B',hs:3,sk:['#8D5A3B','#6B4229']},
+ {hc:'#16A085',hs:4,sk:['#E8B88A','#C99A70']},{hc:'#8E44AD',hs:5,sk:['#F5D6B8','#D9B494']},{hc:'#5D4037',hs:6,sk:['#9A6A47','#7B5236']},{hc:'#E67E22',hs:7,sk:['#F2C9A0','#D2A57C']}];
+function Head({hc,hs,sk}){const cap=<path d='M-8 -64A10 10 0 0 1 12 -64Q7 -69 2 -67Q-3 -66 -8 -64z' fill={hc}/>;
+ return <g>
+  {hs===1&&<path d='M-8 -66Q-14 -44 -6 -38Q0 -42 3 -52L10 -64z' fill={hc}/>}
+  {hs===2&&<g><path d='M-7 -68Q-21 -64 -15 -48Q-12 -58 -6 -62z' fill={hc}/><circle cx='-7' cy='-66' r='2' fill='#E11D48'/></g>}
+  {hs===3&&<circle cx='1' cy='-68' r='15' fill={hc}/>}
+  {hs===5&&<circle cx='-4' cy='-78' r='5.5' fill={hc}/>}
+  <circle cx='-6' cy='-63' r='2.2' fill={sk[1]}/><circle cx='2' cy='-64' r='10' fill={sk[0]}/>
+  <circle cx='5' cy='-65' r='1.5' fill='#111'/><circle cx='10' cy='-65' r='1.5' fill='#111'/><circle cx='5.5' cy='-65.5' r='.5' fill='#fff'/><circle cx='10.5' cy='-65.5' r='.5' fill='#fff'/>
+  <path d='M3 -68L7 -68.5M8.5 -68.5L12 -68' stroke={hs===6?'#5D4037':hc} strokeWidth='1' strokeLinecap='round'/>
+  <path d='M11 -64l2.2 3-2.2 .8z' fill={sk[1]}/>
+  <path d='M6 -58.5q2.5 2.2 5 0' stroke='#7A2E2E' strokeWidth='1.1' fill='none' strokeLinecap='round'/><circle cx='6.5' cy='-60.5' r='2' fill='#F87171' opacity='.3'/>
+  {hs===3?null:hs===4?<path d='M-4 -73L-2 -84L1 -75L4 -87L6 -75L9 -83L10 -72z' fill={hc}/>:hs===6?<path d='M-8 -67Q2 -73 12 -67L12 -64Q2 -69 -8 -64z' fill='#E11D48'/>:cap}
+  {hs===7&&<path d='M-8 -66Q4 -82 13 -64Q6 -69 -8 -66z' fill={hc}/>}</g>}
+
+const SFX=(()=>{let c=null,bus=null,bg=null,tm=null;
+ const ok=()=>{try{if(!c){const C=window.AudioContext||window.webkitAudioContext;if(!C)return false;c=new C();bus=c.createGain();bus.gain.value=.8;bus.connect(c.destination)}if(c.state==='suspended')c.resume();return true}catch(e){return false}};
+ const nz=d=>{const n=Math.floor(c.sampleRate*d),b=c.createBuffer(1,n,c.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=Math.random()*2-1;const s=c.createBufferSource();s.buffer=b;return s};
+ const env=(g,t,a,pk,d)=>{g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(pk,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d)};
+ const tone=(ty,f0,f1,t,d,v,dst)=>{const o=c.createOscillator(),g=c.createGain();o.type=ty;o.frequency.setValueAtTime(f0,t);if(f1)o.frequency.exponentialRampToValueAtTime(f1,t+d);env(g,t,.005,v,d);o.connect(g);g.connect(dst||bus);o.start(t);o.stop(t+d+.05)};
+ const burst=(ft,fq,t,d,v,dst,q)=>{const s=nz(d+.05),f=c.createBiquadFilter(),g=c.createGain();f.type=ft;f.frequency.value=fq;if(q)f.Q.value=q;env(g,t,.003,v,d);s.connect(f);f.connect(g);g.connect(dst||bus);s.start(t)};
+ return{unlock:ok,
+  beep(f,d){if(ok())try{tone('square',f,0,c.currentTime,d||.14,.22)}catch(e){}},
+  gun(){if(!ok())return;try{const t=c.currentTime;burst('lowpass',5000,t,.28,1);burst('lowpass',700,t+.02,.9,.35);tone('sine',180,40,t,.3,.9);tone('square',1800,300,t,.05,.15)}catch(e){}},
+  cheer(){if(!ok())return;try{const t=c.currentTime,g=c.createGain(),f=c.createBiquadFilter(),s=nz(5),l=c.createOscillator(),lg=c.createGain();f.type='bandpass';f.frequency.value=1400;f.Q.value=.6;
+   g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.6,t+.4);g.gain.setValueAtTime(.6,t+2.4);g.gain.exponentialRampToValueAtTime(.0001,t+5);
+   l.frequency.value=7;lg.gain.value=.15;l.connect(lg);lg.connect(g.gain);s.connect(f);f.connect(g);g.connect(bus);s.start(t);l.start(t);l.stop(t+5);
+   for(let i=0;i<28;i++)burst('bandpass',1500+rnd()*2500,t+.2+rnd()*3.5,.05,.12,bus,1);tone('sine',2300,3200,t+.1,.5,.06);tone('sine',2600,3400,t+.9,.4,.05)}catch(e){}},
+  bgmOn(){if(!ok()||bg)return;try{bg=c.createGain();bg.gain.value=.45;bg.connect(bus);const bt=60/148/4,M=m=>440*Math.pow(2,(m-69)/12),CH=[[57,60,64,69],[53,57,60,65],[60,64,67,72],[55,59,62,67]],BS=[45,41,48,43],ARP=[0,2,1,3,2,1,3,2,0,2,1,3,2,3,1,2];let st=0,nx=c.currentTime+.05;
+   const pl=(s,t)=>{const bar=Math.floor(s/16)%4,k=s%16,ch=CH[bar];tone('square',M(ch[ARP[k]]),0,t,bt*1.6,.05,bg);
+    if([0,3,6,8,11,14].includes(k))tone('sawtooth',M(BS[bar]),0,t,bt*2,.16,bg);if(k%4===0)tone('sine',130,45,t,.18,.55,bg);if(k===4||k===12)burst('bandpass',1800,t,.14,.3,bg,.8);if(k%2===0)burst('highpass',7500,t,.04,.12,bg)};
+   tm=setInterval(()=>{while(nx<c.currentTime+.25){pl(st,nx);nx+=bt;st++}},60)}catch(e){}},
+  bgmOff(){clearInterval(tm);tm=null;if(bg){const g=bg;bg=null;try{g.gain.setTargetAtTime(0,c.currentTime,.15);setTimeout(()=>g.disconnect(),900)}catch(e){}}}}})();
+function useTapAudio(rows){const ph=R.phase,cn=R.cnt,ch=useRef(0);
+ useEffect(()=>{if(ph==='count'&&cn>0)SFX.beep(cn===1?880:660,.14)},[ph,cn]);
+ useEffect(()=>{if(ph!=='play')return;SFX.gun();const t=setTimeout(SFX.bgmOn,350);return()=>{clearTimeout(t);SFX.bgmOff()}},[ph]);
+ useEffect(()=>{if(ph==='play'&&!ch.current&&rows.some(r=>r.v>=100)){ch.current=1;SFX.cheer()}})}
+function TapOverlay(){const t=R.phase==='play'?el():99,x=R.phase==='count'?(R.cnt>0?R.cnt:''):t<.9?'GO!':'';return x===''?null:<div className='absolute inset-0 grid place-items-center pointer-events-none fd text-white' style={{fontSize:'min(22vw,9rem)',textShadow:'0 6px 28px rgba(0,0,0,.7)'}}>{x}</div>}
+/* ===== 종목 1 3D 전광판 (three.js): 화려한 조명 + 메타버스풍 3D 아바타. WebGL이 안 되면 기존 2D 전광판으로 자동 대체 ===== */
+const T0=-30,T1=40,LZ=i=>(i-3.5)*2.6;
+const tapRows=()=>plist().slice().sort((a,b)=>a.team-b.team||(a.id<b.id?-1:1)).slice(0,8).map((p,i)=>({p,i,v:R.live[p.id]||0}));
+const cvs=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);return new THREE.CanvasTexture(c)};
+let T3=null;
+function t3Build(){
+ const r=new THREE.WebGLRenderer({antialias:true});r.setPixelRatio(Math.min(window.devicePixelRatio,2));r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+ const sc=new THREE.Scene();sc.background=new THREE.Color(0x070a22);sc.fog=new THREE.Fog(0x070a22,70,200);
+ const cam=new THREE.PerspectiveCamera(46,16/9,.1,400),M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6},o)),B=c=>new THREE.MeshBasicMaterial({color:c});
+ const add=(g,m,x,y,z,p)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);(p||sc).add(o);return o};
+ const hemi=new THREE.HemisphereLight(0x8899ff,0x223344,.6);sc.add(hemi);
+ const dl=new THREE.DirectionalLight(0xffffff,.8);dl.position.set(-10,34,24);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);Object.assign(dl.shadow.camera,{left:-60,right:60,top:20,bottom:-20,near:1,far:90});sc.add(dl);
+ const gr=add(new THREE.PlaneGeometry(400,200),M(0x1f6b36),0,-.03,0);gr.rotation.x=-Math.PI/2;gr.receiveShadow=true;
+ const tx=cvs(2048,512,(g,w,h)=>{const q=g.createLinearGradient(0,0,0,h);q.addColorStop(0,'#9c3a26');q.addColorStop(1,'#d2694a');g.fillStyle=q;g.fillRect(0,0,w,h);g.strokeStyle='#fff';g.lineWidth=5;
+  for(let i=0;i<=8;i++){g.beginPath();g.moveTo(0,i*64);g.lineTo(w,i*64);g.stroke()}
+  const X=x=>(x+38)/84*w;g.lineWidth=8;g.beginPath();g.moveTo(X(T0),0);g.lineTo(X(T0),h);g.stroke();g.lineWidth=3;g.fillStyle='#fff';g.font='bold 30px sans-serif';
+  for(let k=1;k<10;k++){const x=X(T0+k*7);g.globalAlpha=.4;g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke();g.globalAlpha=.8;g.fillText(k*10+'m',x+6,h-8)}g.globalAlpha=1;
+  for(let i=0;i<8;i++)g.fillText(String(i+1),X(T0)-50,i*64+42);
+  for(let a=0;a<2;a++)for(let b=0;b<32;b++){g.fillStyle=(a+b)%2?'#111':'#fff';g.fillRect(X(T1)-16+a*16,b*16,16,16)}});
+ tx.anisotropy=r.capabilities.getMaxAnisotropy();
+ const tk=add(new THREE.PlaneGeometry(84,20.8),new THREE.MeshStandardMaterial({map:tx,roughness:.7}),4,0,0);tk.rotation.x=-Math.PI/2;tk.receiveShadow=true;
+ for(let k=0;k<6;k++)add(new THREE.BoxGeometry(136,1.15,1.9),M(0x2a3350),4,.575+k*1.15,-15-k*1.9);
+ add(new THREE.BoxGeometry(136,16,1),M(0x141a33),4,8,-28);
+ const N=540,body=new THREE.InstancedMesh(new THREE.CylinderGeometry(.32,.36,.8,8),M(0xffffff),N),head=new THREE.InstancedMesh(new THREE.SphereGeometry(.3,8,6),M(0xffffff),N),cr=[],dm=new THREE.Object3D(),col=new THREE.Color();
+ for(let i=0;i<N;i++){const row=Math.floor(i/90),k=i%90;cr.push({x:-62+k*1.5+(row%2)*.7,y:1.6+row*1.15,z:-15-row*1.9,ph:Math.random()*6});body.setColorAt(i,col.setHSL(Math.random(),.65,.5));head.setColorAt(i,col.setHex([0xF2C9A0,0xD9A074,0x9A6A47,0xF5D6B8][i%4]))}
+ body.frustumCulled=head.frustumCulled=false;sc.add(body);sc.add(head);
+ const ad=cvs(1024,64,(g,w)=>{g.fillStyle='#111';g.fillRect(0,0,w,64);['#E11D48','#2563EB','#16A34A','#CA8A04'].forEach((c,i)=>{g.fillStyle=c;g.fillRect(i*256,6,250,52);g.fillStyle='#fff';g.font='bold 34px sans-serif';g.fillText('PLAYTEAM',i*256+40,44)})});ad.wrapS=THREE.RepeatWrapping;ad.repeat.set(3,1);
+ add(new THREE.BoxGeometry(150,1.1,.3),new THREE.MeshBasicMaterial({map:ad}),4,.6,-11.5);
+ const ne=[-10.8,10.8].map(z=>add(new THREE.BoxGeometry(84,.14,.28),B(0xff2d95),4,.1,z));
+ const fb=cvs(1024,128,(g)=>{g.fillStyle='#111';g.fillRect(0,0,1024,128);g.fillStyle='#FACC15';g.font='bold 84px sans-serif';g.textAlign='center';g.fillText('FINISH',512,98)});
+ [-11.2,11.2].forEach(z=>add(new THREE.CylinderGeometry(.25,.25,7,10),M(0xdddddd),T1,3.5,z));add(new THREE.BoxGeometry(.3,.3,22.4),B(0xfacc15),T1,7,0);add(new THREE.BoxGeometry(14,2.4,.3),new THREE.MeshBasicMaterial({map:fb}),T1,9.5,-11.2);
+ const gl=cvs(64,64,g=>{const q=g.createRadialGradient(32,32,0,32,32,32);q.addColorStop(0,'rgba(255,255,255,1)');q.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=q;g.fillRect(0,0,64,64)});
+ [-48,-16,16,48].forEach(x=>{add(new THREE.BoxGeometry(.8,22,.8),M(0x333a55),x,11,-36);add(new THREE.BoxGeometry(7,3.5,.5),B(0xfff4cc),x,23,-35.6);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:gl,color:0xfff0c0,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));s.scale.set(26,26,1);s.position.set(x,23,-34);sc.add(s)});
+ const sa=new Float32Array(750);for(let i=0;i<250;i++){const a=Math.random()*6.28,e=.15+Math.random()*1.2;sa[i*3]=Math.cos(a)*Math.cos(e)*180;sa[i*3+1]=Math.sin(e)*160+10;sa[i*3+2]=-Math.abs(Math.sin(a)*Math.cos(e)*180)-40}
+ const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.BufferAttribute(sa,3));sc.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xffffff,size:1.4,fog:false})));
+ const beams=[0xff2d95,0x22d3ee,0xfacc15,0x8b5cf6,0x34d399,0xf97316].map((c,i)=>{const sp=new THREE.SpotLight(c,2.2,140,.35,.5,1);sp.position.set(-45+i*18,38,-22);sc.add(sp);sc.add(sp.target);
+  const cg=new THREE.ConeGeometry(7,56,24,1,true);cg.translate(0,-28,0);cg.rotateX(-Math.PI/2);const cone=new THREE.Mesh(cg,new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:.1,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));cone.position.copy(sp.position);sc.add(cone);return{sp,cone,i}});
+ const CN=300,pp=new Float32Array(CN*3),pv=new Float32Array(CN*3),pc=new Float32Array(CN*3),pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pp,3));pg.setAttribute('color',new THREE.BufferAttribute(pc,3));
+ const conf=new THREE.Points(pg,new THREE.PointsMaterial({size:.5,vertexColors:true}));conf.visible=false;conf.frustumCulled=false;sc.add(conf);
+ for(let i=0;i<CN;i++){col.setHSL(Math.random(),1,.6);pc.set([col.r,col.g,col.b],i*3)}
+ let cf=0;const burst=()=>{for(let i=0;i<CN;i++){pp.set([T1+(Math.random()-.5)*6,6,(Math.random()-.5)*16],i*3);pv.set([(Math.random()-.5)*8,6+Math.random()*10,(Math.random()-.5)*8],i*3)}conf.visible=true;cf=3.5};
+ const mkRunner=(tc,lk,name)=>{const gp=new THREE.Group(),inner=new THREE.Group();gp.add(inner);gp.rotation.y=Math.PI/2-.5;
+  const P=(g,c,x,y,z,par,o)=>{const m=new THREE.Mesh(g,M(c,Object.assign({roughness:.45},o)));m.position.set(x,y,z);m.castShadow=true;(par||inner).add(m);return m};
+  const sk=lk.sk[0],skd=lk.sk[1],hc=lk.hc,CY=THREE.CylinderGeometry,SP=THREE.SphereGeometry,hs=lk.hs;
+  const leg=x=>{const g=new THREE.Group();g.position.set(x,.95,0);inner.add(g);P(new CY(.15,.12,.9,10),sk,0,-.45,0,g);P(new CY(.2,.2,.38,10),0x1f2937,0,-.1,0,g);P(new THREE.BoxGeometry(.3,.16,.5),0xffffff,0,-.9,.08,g);return g};
+  const arm=x=>{const g=new THREE.Group();g.position.set(x,1.75,0);inner.add(g);P(new CY(.1,.09,.8,8),sk,0,-.4,0,g);P(new SP(.12,8,6),sk,0,-.84,0,g);return g};
+  const legL=leg(-.2),legR=leg(.2),armL=arm(-.52),armR=arm(.52);
+  P(new CY(.38,.34,.85,14),tc,0,1.4,0);P(new THREE.BoxGeometry(.34,.3,.04),0xffffff,0,1.45,.36);
+  const hd=new THREE.Group();hd.position.y=2.3;inner.add(hd);P(new SP(.55,20,14),sk,0,0,0,hd);
+  [-.2,.2].forEach(x=>{P(new SP(.08,8,6),0x111111,x,.05,.5,hd).scale.set(1,1.4,.6);P(new SP(.03,6,4),0xffffff,x+.02,.1,.55,hd);P(new THREE.BoxGeometry(.15,.035,.03),hc,x,.24,.51,hd);P(new SP(.1,8,6),0xff8a8a,x*1.5,-.15,.43,hd,{transparent:true,opacity:.45});P(new SP(.1,8,6),skd,x*2.7,0,0,hd)});
+  P(new SP(.06,8,6),skd,0,-.06,.55,hd);P(new SP(.085,8,6),0xb03a3a,0,-.25,.5,hd).scale.set(1.6,.5,.4);
+  if(hs===3)P(new SP(.85,14,10),hc,0,.15,-.1,hd);else if(hs===4)[-.3,-.1,.1,.3].forEach(z=>P(new THREE.ConeGeometry(.12,.55,6),hc,0,.62,z,hd));
+  else if(hs===6){P(new THREE.TorusGeometry(.56,.06,8,20),0xe11d48,0,.2,0,hd).rotation.x=Math.PI/2}else P(new SP(.6,18,10,0,Math.PI*2,0,Math.PI*.52),hc,0,0,-.05,hd).rotation.x=-.25;
+  if(hs===1)P(new THREE.BoxGeometry(1,1,.3),hc,0,-.45,-.45,hd);if(hs===2)P(new CY(.1,.14,.7,8),hc,0,-.1,-.7,hd).rotation.x=.9;if(hs===5)P(new SP(.25,10,8),hc,0,.7,-.2,hd);if(hs===7)P(new THREE.BoxGeometry(.9,.12,.5),hc,.1,.42,.3,hd).rotation.z=.3;
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.7,.95,24),new THREE.MeshBasicMaterial({color:tc,transparent:true,opacity:.85,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;gp.add(ring);
+  const lb=cvs(256,64,(g,w)=>{g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,8,w,48);g.fillStyle=tc;g.fillRect(0,8,10,48);g.fillStyle='#fff';g.font='bold 30px sans-serif';g.textAlign='center';g.fillText(name,w/2+4,44)}),lt=new THREE.Sprite(new THREE.SpriteMaterial({map:lb,transparent:true,depthTest:false}));lt.scale.set(3.6,.9,1);lt.position.set(0,3.6,0);lt.renderOrder=10;gp.add(lt);
+  return{gp,inner,legL,legR,armL,armR,x:T0,pv:0,sp:0,ph:0}};
+ let U=[],sig='',cx=T0+8,t0=0,done=0,exc=.3;
+ const frame=()=>{const rows=tapRows(),s=rows.map(q=>q.p.id).join(),now=performance.now()/1000,dt=Math.min(.05,now-t0||.016);t0=now;
+  if(s!==sig){sig=s;U.forEach(u=>sc.remove(u.gp));U=rows.map(q=>{const k=Math.max(0,rawList().findIndex(z=>z.id===q.p.id))%8,u=mkRunner(TEAMS[q.p.team].c,LOOK[k],q.p.name);u.gp.position.set(T0,0,LZ(q.i));sc.add(u.gp);return u})}
+  if(R.phase==='count'){done=0}
+  let lead=T0;
+  rows.forEach((q,i)=>{const u=U[i],pr=Math.min(1,q.v/100),tx=T0+pr*(T1-T0),rate=(q.v-u.pv)/dt;u.pv=q.v;u.sp+=(Math.max(0,rate)-u.sp)*.12;u.x+=(tx-u.x)*Math.min(1,dt*8);lead=Math.max(lead,u.x);
+   const run=R.phase==='play'&&pr<1,amp=run?Math.min(1,u.sp/3):0,fin=pr>=1;u.ph+=dt*(5+u.sp*1.1);const w=Math.sin(u.ph);
+   u.legL.rotation.x=w*.95*amp;u.legR.rotation.x=-w*.95*amp;u.armL.rotation.x=fin?-2.9+Math.sin(now*9)*.25:-w*amp;u.armR.rotation.x=fin?-2.9-Math.sin(now*9)*.25:w*amp;
+   u.inner.rotation.x=.28*amp;u.inner.position.y=fin?Math.abs(Math.sin(now*7+i))*.5:Math.abs(w)*.16*amp+Math.sin(now*2+i)*.02;u.gp.position.x=u.x;
+   if(fin&&!done){done=1;burst();exc=1.4}});
+  exc=Math.max(.3,exc-dt*.25);
+  const cnt=R.phase==='count',tg=cnt?T0+9:Math.max(T0+9,lead+3);cx+=(tg-cx)*Math.min(1,dt*2.2);
+  cam.position.set(cx-6,cnt?10:11,(cnt?22:27)+Math.sin(now*.3)*1.2);cam.lookAt(cx+5,1.8,0);
+  const fl=R.phase==='play'?Math.max(0,1-el()/.8):0;hemi.intensity=.55+fl*1.3;
+  beams.forEach(({sp,cone,i})=>{const tx2=cx+Math.sin(now*.8+i*1.3)*26,tz=Math.cos(now*1.1+i)*8,pl=Math.max(0,Math.sin(now*7+i));sp.target.position.set(tx2,0,tz);cone.lookAt(tx2,0,tz);sp.intensity=2+fl*4+pl*1.2;cone.material.opacity=.07+fl*.12+pl*.05});
+  ne.forEach(n=>n.material.color.setHSL((now*.2)%1,1,.55));
+  cr.forEach((c,i)=>{const b=Math.max(0,Math.sin(now*6+c.ph))*.4*exc;dm.position.set(c.x,c.y+b,c.z);dm.updateMatrix();body.setMatrixAt(i,dm.matrix);dm.position.y+=.62;dm.updateMatrix();head.setMatrixAt(i,dm.matrix)});body.instanceMatrix.needsUpdate=true;head.instanceMatrix.needsUpdate=true;
+  if(cf>0){cf-=dt;for(let i=0;i<CN;i++){pv[i*3+1]-=14*dt;for(let a=0;a<3;a++)pp[i*3+a]+=pv[i*3+a]*dt}pg.attributes.position.needsUpdate=true;if(cf<=0)conf.visible=false}
+  r.render(sc,cam)};
+ return{r,cam,frame}}
+function Tap3DView({fail}){const box=useRef(null),wr=useRef(null),rows=tapRows(),rk=[...rows].sort((a,b)=>b.v-a.v);useTapAudio(rows);
+ useEffect(()=>{let T;try{T=T3||(T3=t3Build2())}catch(e){fail();return}const b=box.current,cv=T.r.domElement;cv.style.cssText='width:100%;height:100%;display:block';b.appendChild(cv);
+  const rs=()=>{const w=b.clientWidth,h=b.clientHeight;if(w&&h){T.r.setSize(w,h,false);T.cam.aspect=w/h;T.cam.updateProjectionMatrix()}};rs();const ro=new ResizeObserver(rs);ro.observe(b);let id;
+  const lp=()=>{id=requestAnimationFrame(lp);try{T.frame()}catch(e){cancelAnimationFrame(id);fail()}};lp();
+  return()=>{cancelAnimationFrame(id);ro.disconnect();if(cv.parentNode===b)b.removeChild(cv)}},[]);
+ return <div ref={wr} className='relative rounded-xl overflow-hidden bg-black'><div ref={box} className='w-full' style={{aspectRatio:'16/9'}}/>
+  <div className='absolute right-2 top-2 rounded-lg bg-black/55 text-white text-xs p-2 w-36'><b>실시간 순위</b>{rk.map((r,k)=><div key={r.p.id} className='flex items-center gap-1'><span className='w-4'>{k+1}</span><i className='w-2 h-2 rounded-full' style={{background:TEAMS[r.p.team].c}}/><span className='flex-1 truncate'>{r.p.name}</span><b className='tabular-nums'>{Math.round(Math.min(100,r.v))}m</b></div>)}</div>
+  <TapOverlay/><button className='absolute left-2 top-2 btn text-xs' onClick={()=>{try{wr.current.requestFullscreen()}catch(e){}}}>⛶ 전체 화면</button></div>}
+function Tap3D(){const [bad,setBad]=useState(false);return bad||typeof THREE==='undefined'?<TapStadium/>:<Tap3DView fail={()=>setBad(true)}/>}
+/* ===== 종목 1 리뉴얼 2: 대낮 메타버스 광장풍 배경 + 사실적인 비율의 아바타, 좌우 발 번갈아 탭 ===== */
+const CAP=(r,h)=>{const p=[];for(let i=0;i<=6;i++){const a=-Math.PI/2+i/6*Math.PI/2;p.push(new THREE.Vector2(Math.cos(a)*r,Math.sin(a)*r-h/2))}for(let i=0;i<=6;i++){const a=i/6*Math.PI/2;p.push(new THREE.Vector2(Math.cos(a)*r,Math.sin(a)*r+h/2))}return new THREE.LatheGeometry(p,14)};
+function t3Build2(){
+ const r=new THREE.WebGLRenderer({antialias:true});r.setPixelRatio(Math.min(window.devicePixelRatio,2));r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+ const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(48,16/9,.1,600),M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.8},o)),CY=THREE.CylinderGeometry,SP=THREE.SphereGeometry,BX=THREE.BoxGeometry;
+ const add=(g,m,x,y,z,p,sh)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);o.castShadow=sh!==0;o.receiveShadow=true;(p||sc).add(o);return o};
+ sc.background=cvs(8,256,(g,w,h)=>{const q=g.createLinearGradient(0,0,0,h);q.addColorStop(0,'#2f7de1');q.addColorStop(.6,'#8fc4f4');q.addColorStop(1,'#e3f2ff');g.fillStyle=q;g.fillRect(0,0,w,h)});sc.fog=new THREE.Fog(0xd5e9fb,90,320);
+ const hemi=new THREE.HemisphereLight(0xdcecff,0x6f9a4c,.95);sc.add(hemi);
+ const sun=new THREE.DirectionalLight(0xfff1d6,1.15);sun.position.set(-26,40,10);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-70,right:70,top:30,bottom:-30,near:1,far:120});sun.shadow.bias=-.0005;sc.add(sun);
+ const gt=cvs(256,256,(g,w,h)=>{g.fillStyle='#56a83f';g.fillRect(0,0,w,h);for(let i=0;i<2500;i++){g.fillStyle='hsla('+(95+Math.random()*25)+',55%,'+(30+Math.random()*20)+'%,.5)';g.fillRect(Math.random()*w,Math.random()*h,2,3)}});gt.wrapS=gt.wrapT=THREE.RepeatWrapping;gt.repeat.set(60,30);
+ add(new THREE.PlaneGeometry(600,300),M(0xffffff,{map:gt}),0,-.03,-20,null,0).rotation.x=-Math.PI/2;add(new BX(400,.05,9),M(0x9ea3aa),0,0,-33,null,0);
+ const tx=cvs(2048,512,(g,w,h)=>{const q=g.createLinearGradient(0,0,0,h);q.addColorStop(0,'#b94a33');q.addColorStop(1,'#d8704f');g.fillStyle=q;g.fillRect(0,0,w,h);g.strokeStyle='#fff';g.lineWidth=5;for(let i=0;i<=8;i++){g.beginPath();g.moveTo(0,i*64);g.lineTo(w,i*64);g.stroke()}
+  const X=x=>(x+38)/84*w;g.lineWidth=8;g.beginPath();g.moveTo(X(T0),0);g.lineTo(X(T0),h);g.stroke();g.lineWidth=3;g.fillStyle='#fff';g.font='bold 30px sans-serif';
+  for(let k=1;k<10;k++){const x=X(T0+k*7);g.globalAlpha=.4;g.beginPath();g.moveTo(x,0);g.lineTo(x,h);g.stroke();g.globalAlpha=.85;g.fillText(k*10+'m',x+6,h-8)}g.globalAlpha=1;
+  for(let i=0;i<8;i++)g.fillText(String(i+1),X(T0)-50,i*64+42);for(let a=0;a<2;a++)for(let b=0;b<32;b++){g.fillStyle=(a+b)%2?'#111':'#fff';g.fillRect(X(T1)-16+a*16,b*16,16,16)}});
+ tx.anisotropy=r.capabilities.getMaxAnisotropy();add(new THREE.PlaneGeometry(84,20.8),M(0xffffff,{map:tx,roughness:.9}),4,0,0,null,0).rotation.x=-Math.PI/2;
+ const wt=(c,w,h,n,m,wc)=>cvs(w,h,g=>{g.fillStyle=c;g.fillRect(0,0,w,h);g.fillStyle=wc;for(let i=0;i<n;i++)for(let j=0;j<m;j++)g.fillRect(8+i*(w-16)/n+4,12+j*(h-24)/m+5,(w-16)/n-12,(h-24)/m-14)});
+ add(new BX(70,20,12),M(0xffffff,{map:wt('#b8b09f',1024,256,22,4,'#4b5668')}),-5,10,-48);add(new BX(10,32,10),M(0xffffff,{map:wt('#b0a896',128,512,3,7,'#4b5668')}),-32,16,-46);
+ add(new THREE.ConeGeometry(8,6,4),M(0x56606c),-32,35,-46).rotation.y=Math.PI/4;add(new BX(72,1.5,13),M(0x6f6a62),-5,20.8,-48);
+ const ck=cvs(128,128,g=>{g.fillStyle='#fff';g.beginPath();g.arc(64,64,60,0,7);g.fill();g.strokeStyle='#335';g.lineWidth=6;g.stroke();g.lineWidth=5;g.beginPath();g.moveTo(64,64);g.lineTo(64,24);g.moveTo(64,64);g.lineTo(92,76);g.stroke()});
+ add(new THREE.CircleGeometry(3.4,24),new THREE.MeshBasicMaterial({map:ck}),-32,26,-40.9,null,0);
+ const gl=cvs(512,512,g=>{g.fillStyle='#18a9d9';g.fillRect(0,0,512,512);g.strokeStyle='rgba(255,255,255,.35)';g.lineWidth=2;for(let i=-512;i<1024;i+=32){g.beginPath();g.moveTo(i,0);g.lineTo(i+512,512);g.moveTo(i+512,0);g.lineTo(i,512);g.stroke()}});
+ add(new BX(42,26,16),M(0xffffff,{map:gl,roughness:.3}),58,13,-52);
+ const bb=cvs(512,256,g=>{g.fillStyle='#f6c78a';g.fillRect(0,0,512,256);g.fillStyle='#2b6b3a';g.font='bold 60px sans-serif';g.fillText('PLAYTEAM',30,100);g.fillStyle='#c0392b';g.fillText('운동회 100m',30,180)});
+ add(new BX(24,12,.6),new THREE.MeshBasicMaterial({map:bb}),-14,9.5,-41.7,null,0);
+ const tree=(x,z,s)=>{const t=new THREE.Group();t.position.set(x,0,z);t.scale.setScalar(s);sc.add(t);add(new CY(.22,.3,2.6,8),M(0x6b4a2b),0,1.3,0,t);[[0,3.8,1.7,0x6fbf4a],[.3,5.2,1.25,0x58ad3d]].forEach(([a,y,q,c])=>add(new SP(q,9,7),M(c,{flatShading:true}),a,y,0,t))};
+ for(let i=0;i<16;i++)tree(-62+i*8.5+Math.sin(i*7)*2,-25-(i%3)*2.5,1+(i%4)*.12);
+ const umb=(x,z,c)=>{add(new CY(.07,.07,4,6),M(0xdddddd),x,2,z);add(new THREE.ConeGeometry(2.6,1,16,1,true),M(c,{side:THREE.DoubleSide}),x,4.1,z)};umb(-10,-19,0xf4d03f);umb(24,-18,0xffffff);umb(52,-20,0xf4d03f);
+ const bs=cvs(128,128,g=>{for(let i=0;i<8;i++){g.fillStyle=i%2?'#fff':'#1d3557';g.fillRect(0,i*16,128,16)}});
+ const bag=(x,z,m,ry)=>{const b=add(new SP(1.4,14,10),m,x,.8,z);b.scale.set(1.3,.75,1);b.rotation.y=ry};bag(-1,-17,M(0xffffff,{map:bs}),.6);bag(36,-17.5,M(0x1d3557),1.2);bag(66,-17,M(0xffffff,{map:bs}),2);
+ [[0x3b5bdb,-26],[0xe03131,-24.6],[0xf2c94c,-23.2],[0x37b24d,-21.8]].forEach(([c,x],i)=>add(new BX(1.2,1.2,1.2),M(c),x,.6,-17.5-(i%2)*.8));
+ const cl=cvs(256,128,g=>{for(let i=0;i<9;i++){const x=40+i*22,y=70+Math.sin(i*2)*14,q=g.createRadialGradient(x,y,0,x,y,40);q.addColorStop(0,'rgba(255,255,255,.95)');q.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=q;g.fillRect(0,0,256,128)}});
+ for(let i=0;i<9;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:cl,transparent:true,fog:false,depthWrite:false}));s.scale.set(70,35,1);s.position.set(-160+i*55,50+(i%3)*18,-220);sc.add(s)}
+ const fb=cvs(1024,128,g=>{g.fillStyle='#e11d48';g.fillRect(0,0,1024,128);g.fillStyle='#fff';g.font='bold 84px sans-serif';g.textAlign='center';g.fillText('FINISH',512,98)});
+ [-11.2,11.2].forEach(z=>add(new CY(.25,.25,7,10),M(0xeeeeee),T1,3.5,z));add(new BX(.3,.3,22.4),M(0xfacc15),T1,7,0);add(new BX(14,2.4,.3),new THREE.MeshBasicMaterial({map:fb}),T1,9.5,-11.2,null,0);
+ const N=90,bd=new THREE.InstancedMesh(new CY(.3,.34,1.5,8),M(0xffffff),N),hd2=new THREE.InstancedMesh(new SP(.28,8,6),M(0xffffff),N),cr=[],dm=new THREE.Object3D(),col=new THREE.Color();
+ for(let i=0;i<N;i++){cr.push({x:-50+i*1.25+Math.random()*.6,z:-13.2-(i%3)*.9,ph:Math.random()*6});bd.setColorAt(i,col.setHSL(Math.random(),.6,.5));hd2.setColorAt(i,col.setHex([0xF2C9A0,0xD9A074,0x9A6A47,0xF5D6B8][i%4]))}
+ bd.frustumCulled=hd2.frustumCulled=false;bd.castShadow=true;sc.add(bd);sc.add(hd2);
+ const CN=300,pp=new Float32Array(CN*3),pv=new Float32Array(CN*3),pc=new Float32Array(CN*3),pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pp,3));pg.setAttribute('color',new THREE.BufferAttribute(pc,3));
+ const conf=new THREE.Points(pg,new THREE.PointsMaterial({size:.5,vertexColors:true}));conf.visible=false;conf.frustumCulled=false;sc.add(conf);for(let i=0;i<CN;i++){col.setHSL(Math.random(),1,.6);pc.set([col.r,col.g,col.b],i*3)}
+ let cf=0;const burst=()=>{for(let i=0;i<CN;i++){pp.set([T1+(Math.random()-.5)*6,6,(Math.random()-.5)*16],i*3);pv.set([(Math.random()-.5)*8,6+Math.random()*10,(Math.random()-.5)*8],i*3)}conf.visible=true;cf=3.5};
+ const mk=(tc,lk,name,k)=>{const gp=new THREE.Group(),inner=new THREE.Group();gp.add(inner);gp.rotation.y=Math.PI/2-.45;
+  const P=(g,c,x,y,z,par,o)=>{const m=new THREE.Mesh(g,M(c,Object.assign({roughness:.7},o)));m.position.set(x,y,z);m.castShadow=true;(par||inner).add(m);return m};
+  const sk=lk.sk[0],skd=lk.sk[1],hc=lk.hc,hs=lk.hs,bt=k%3,lc=[0xf5f2ea,sk,0x1f2937][bt];
+  const leg=x=>{const h=new THREE.Group();h.position.set(x,1.7,0);inner.add(h);P(CAP(.14,.62),lc,0,-.45,0,h);const kn=new THREE.Group();kn.position.set(0,-.88,0);h.add(kn);P(CAP(.11,.58),lc,0,-.43,0,kn);P(new BX(.24,.14,.46),0xffffff,0,-.88,.1,kn);if(bt===1)P(new CY(.165,.15,.4,10),0x2b3a55,0,-.22,0,h);return{h,kn}};
+  const arm=x=>{const s=new THREE.Group();s.position.set(x,2.68,0);inner.add(s);P(CAP(.09,.3),tc,0,-.27,0,s);const e=new THREE.Group();e.position.set(0,-.52,0);s.add(e);P(CAP(.08,.26),tc,0,-.24,0,e);P(new SP(.075,8,6),sk,0,-.5,0,e);e.rotation.x=-1.25;return{s,e}};
+  const L=leg(-.15),Rr=leg(.15),A=arm(-.42),B=arm(.42);
+  if(bt===0)P(new CY(.27,.4,.5,14,1,true),0xe9dcc0,0,1.62,0,null,{side:THREE.DoubleSide});
+  P(CAP(.3,.62),tc,0,2.25,0).scale.set(1.1,1,.72);P(new BX(.03,.9,.02),0xffffff,0,2.2,.23);P(new CY(.09,.1,.2,8),sk,0,2.92,0);
+  const hd=new THREE.Group();hd.position.y=3.18;inner.add(hd);P(new SP(.24,18,14),sk,0,0,0,hd).scale.set(.92,1.12,.98);
+  [-.085,.085].forEach(x=>{P(new SP(.045,8,6),0xffffff,x,.03,.2,hd).scale.set(1,.8,.5);P(new SP(.028,8,6),0x2b1b12,x,.03,.225,hd);P(new BX(.08,.015,.015),hc,x,.1,.215,hd);P(new SP(.045,8,6),skd,x*2.7,0,0,hd);P(new SP(.05,8,6),0xff8a8a,x*1.6,-.07,.19,hd,{transparent:true,opacity:.35})});
+  P(new SP(.03,8,6),skd,0,-.03,.24,hd);P(new SP(.04,8,6),0xc0636b,0,-.11,.225,hd).scale.set(1.6,.4,.4);
+  if(hs===3)P(new SP(.38,14,10),hc,0,.06,-.03,hd);else if(hs===4)[-.12,-.06,0,.06,.12].forEach(z=>P(new THREE.ConeGeometry(.05,.22,6),hc,0,.27,z*2,hd));
+  else if(hs===6)P(new THREE.TorusGeometry(.245,.03,8,20),0xe11d48,0,.1,0,hd).rotation.x=Math.PI/2;else P(new SP(.26,18,12,0,Math.PI*2,0,Math.PI*.56),hc,0,.015,-.015,hd).rotation.x=-.2;
+  if(hs===1){P(CAP(.2,.5),hc,0,-.3,-.12,hd).scale.set(1.15,1,.7);[-.22,.22].forEach(x=>P(CAP(.06,.3),hc,x,-.2,0,hd))}if(hs===2)P(CAP(.06,.4),hc,0,-.15,-.3,hd).rotation.x=.7;if(hs===5)P(new SP(.11,10,8),hc,0,.32,-.1,hd);if(hs===7)P(new BX(.4,.05,.22),hc,.05,.2,.14,hd).rotation.z=.3;
+  const ring=new THREE.Mesh(new THREE.RingGeometry(.7,.95,24),new THREE.MeshBasicMaterial({color:tc,transparent:true,opacity:.8,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.03;gp.add(ring);
+  const lb=cvs(256,64,(g,w)=>{g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,8,w,48);g.fillStyle=tc;g.fillRect(0,8,10,48);g.fillStyle='#fff';g.font='bold 30px sans-serif';g.textAlign='center';g.fillText(name,w/2+4,44)}),lt=new THREE.Sprite(new THREE.SpriteMaterial({map:lb,transparent:true,depthTest:false}));lt.scale.set(3.6,.9,1);lt.position.set(0,4.2,0);lt.renderOrder=10;gp.add(lt);
+  return{gp,inner,L,R:Rr,A,B,x:T0,pv:0,sp:0,ph:0}};
+ let U=[],sig='',cx=T0+8,t0=0,done=0,exc=.3;
+ const frame=()=>{const rows=tapRows(),s=rows.map(q=>q.p.id).join(),now=performance.now()/1000,dt=Math.min(.05,now-t0||.016);t0=now;
+  if(s!==sig){sig=s;U.forEach(u=>sc.remove(u.gp));U=rows.map(q=>{const k=Math.max(0,rawList().findIndex(z=>z.id===q.p.id)),u=mk(TEAMS[q.p.team].c,LOOK[k%8],q.p.name,k);u.gp.position.set(T0,0,LZ(q.i));sc.add(u.gp);return u})}
+  if(R.phase==='count')done=0;let lead=T0;
+  rows.forEach((q,i)=>{const u=U[i],pr=Math.min(1,q.v/100),tg=T0+pr*(T1-T0),rate=(q.v-u.pv)/dt;u.pv=q.v;u.sp+=(Math.max(0,rate)-u.sp)*.12;u.x+=(tg-u.x)*Math.min(1,dt*8);lead=Math.max(lead,u.x);
+   const run=R.phase==='play'&&pr<1,amp=run?Math.min(1,u.sp/3):0,fin=pr>=1;u.ph+=dt*(5+u.sp*1.1);const a=Math.sin(u.ph),b=Math.sin(u.ph+Math.PI);
+   u.L.h.rotation.x=-a*.85*amp;u.R.h.rotation.x=-b*.85*amp;u.L.kn.rotation.x=(Math.max(0,Math.cos(u.ph))*1.3+.1)*amp;u.R.kn.rotation.x=(Math.max(0,Math.cos(u.ph+Math.PI))*1.3+.1)*amp;
+   u.A.s.rotation.x=fin?-2.9+Math.sin(now*9)*.2:a*.8*amp;u.B.s.rotation.x=fin?-2.9-Math.sin(now*9)*.2:b*.8*amp;if(fin){u.A.e.rotation.x=u.B.e.rotation.x=-.3}else{u.A.e.rotation.x=u.B.e.rotation.x=-1.25}
+   u.inner.rotation.x=.22*amp;u.inner.position.y=fin?Math.abs(Math.sin(now*7+i))*.5:Math.abs(a)*.1*amp+Math.sin(now*2+i)*.01;u.gp.position.x=u.x;if(fin&&!done){done=1;burst();exc=1.6}});
+  exc=Math.max(.3,exc-dt*.25);const cnt=R.phase==='count',tg2=cnt?T0+9:Math.max(T0+9,lead+3);cx+=(tg2-cx)*Math.min(1,dt*2.2);
+  cam.position.set(cx-7,cnt?5.5:6.5,(cnt?17:20)+Math.sin(now*.3)*.8);cam.lookAt(cx+5,2,0);
+  const fl=R.phase==='play'?Math.max(0,1-el()/.8):0;hemi.intensity=.95+fl*.5;
+  cr.forEach((c,i)=>{const bo=Math.max(0,Math.sin(now*6+c.ph))*.45*exc;dm.position.set(c.x,.75+bo,c.z);dm.updateMatrix();bd.setMatrixAt(i,dm.matrix);dm.position.y+=1.05;dm.updateMatrix();hd2.setMatrixAt(i,dm.matrix)});bd.instanceMatrix.needsUpdate=true;hd2.instanceMatrix.needsUpdate=true;
+  if(cf>0){cf-=dt;for(let i=0;i<CN;i++){pv[i*3+1]-=14*dt;for(let a=0;a<3;a++)pp[i*3+a]+=pv[i*3+a]*dt}pg.attributes.position.needsUpdate=true;if(cf<=0)conf.visible=false}
+  r.render(sc,cam)};
+ return{r,cam,frame}}
+
+function TapFeetPhone(){const nx=useRef(0),bad=useRef(0);
+ const hit=f=>{if(R.phase!=='play')return;if(f===nx.current){R.live.me=(R.live.me||0)+1;nx.current=1-f}else bad.current=performance.now()};
+ const bt=(f,l)=><button onPointerDown={e=>{e.preventDefault();hit(f)}} className='flex-1 rounded-3xl fd text-3xl text-white active:scale-95 shadow-[0_8px_0_rgba(0,0,0,.25)]' style={{background:TEAMS[R.me.team].c,opacity:nx.current===f?1:.4,outline:nx.current===f?'5px solid var(--ink)':'none',outlineOffset:3}}>{l}<div className='text-5xl'>🦶</div></button>;
+ return <div className='h-full flex flex-col items-center justify-center gap-3 p-3'><div className='fd text-6xl tabular-nums'>{R.live.me||0}<span className='text-2xl'>m</span></div>
+  <p className='text-sm h-5' style={{color:performance.now()-bad.current<800?'#E11D48':'var(--mute)'}}>{performance.now()-bad.current<800?'같은 발은 안 돼요! 번갈아 눌러요':'왼발, 오른발 번갈아 탭!'}</p>
+  <div className='flex gap-3 w-full flex-1' style={{maxHeight:340}}>{bt(0,'왼발')}{bt(1,'오른발')}</div>
+  <p className='text-sm text-[var(--mute)]'>남은 시간 {Math.max(0,15-el()).toFixed(1)}초</p></div>}
+Object.assign(GAMES[0],{Board:Tap3D,cd:1,sfx:1,Phone:TapFeetPhone,d:'낮의 광장 100m 트랙! 폰의 왼발·오른발 버튼을 번갈아 눌러 결승선(100회)으로 달려요. 8명이 출전해요(팀전은 팀당 2명).'});
+
+const start=()=>{const g=GAMES[R.gi];if(g.sfx)SFX.unlock();R.only=g.cap?capSel(g.cap):null;R.live={};R.stops={};R.res=null;plist().forEach(g.init);R.phase='count';R.t0=performance.now()};
+const finish=()=>{const g=GAMES[R.gi],ps=plist(),m={};ps.forEach(p=>(m[keyOf(p)]=m[keyOf(p)]||[]).push(g.val(p)));
+ const rank=Object.entries(m).map(([k,a])=>({k,v:a.reduce((x,y)=>x+y,0)/a.length})).sort((a,b)=>g.hi?b.v-a.v:a.v-b.v);
+ g.lot||rank.forEach((r,i)=>{R.tot[r.k]=(R.tot[r.k]||0)+rank.length-i});
+ const all=ps.map(p=>({p,v:g.val(p)})).sort((a,b)=>g.hi?b.v-a.v:a.v-b.v);
+ R.res={rank,all,top:all.slice(0,g.cap||5)};R.phase='result'};
+const tick=()=>{const g=GAMES[R.gi],e=el();
+ if(R.phase==='count'){R.cnt=3-Math.floor(e);if(e>=(g.cd?3:4)){R.phase='play';R.t0=performance.now()}}
+ else if(R.phase==='play'){plist().forEach(p=>p.bot&&g.bot(p,e));if(g.end(e))finish()}};
+const pick=i=>{R.gi=i;R.phase='lobby';R.res=null;R.only=null};
+
+const qr=(x,y)=>{for(const[a,b]of[[0,0],[14,0],[0,14]]){const u=x-a,v=y-b;if(u>=0&&u<7&&v>=0&&v<7)return u%6==0||v%6==0||(u>1&&u<5&&v>1&&v<5)}return(x*7+y*13+x*y)%3==0};
+const QR=()=><svg viewBox="0 0 21 21" className="w-24 h-24 rounded bg-white p-1" shapeRendering="crispEdges">{Array.from({length:441},(_,i)=>qr(i%21,Math.floor(i/21))&&<rect key={i} x={i%21} y={Math.floor(i/21)} width="1" height="1" fill="#14213D"/>)}</svg>;
+
+function Podium(){const r=R.res.rank.slice(0,3);return <div className="flex items-end justify-center gap-3 h-44">{[1,0,2].map(i=>{if(!r[i])return null;const f=info(r[i].k);
+ return <div key={i} className="text-center w-24"><div className="font-bold truncate">{f.n}</div><div className="rounded-t-lg grid place-items-center fd text-3xl text-white" style={{background:f.c,height:[110,80,60][i]}}>{i+1}</div></div>})}</div>}
+const Row=({i,f,t})=><div className="flex items-center gap-2 py-1 border-b border-[var(--line)] text-sm"><span className="w-5 fd">{i+1}</span><i className="w-2.5 h-2.5 rounded-full" style={{background:f.c}}/><span className="flex-1 truncate">{f.n}</span><b className="tabular-nums">{t}</b></div>;
+function Result(){if(GAMES[R.gi].lot)return <LotResult/>;const g=GAMES[R.gi],r=R.res,B=[[0,6,'6초 미만'],[6,7,'6~7초'],[7,7.5,'7~7.5초'],[7.5,8,'7.5~8초'],[8,9,'8~9초'],[9,13,'9초 이상']];
+ const D=B.map(([a,b,l])=>({l,n:plist().filter(p=>{const t=R.stops[p.id]??12;return t>=a&&t<b}).length})),mx=Math.max(1,...D.map(d=>d.n));
+ return <div className="space-y-3"><Podium/><div className="grid md:grid-cols-2 gap-4">
+  <div><h4 className="fd text-lg">{R.mode==='team'?'팀 평균':'순위'}</h4>{r.rank.slice(0,8).map((x,i)=><Row key={x.k} i={i} f={info(x.k)} t={g.fmt(x.v)}/>)}</div>
+  <div><h4 className="fd text-lg">개인 TOP {r.top.length}</h4>{r.top.map((x,i)=><Row key={x.p.id} i={i} f={{n:x.p.name,c:TEAMS[x.p.team].c}} t={g.fmt(x.v)}/>)}</div></div>
+  {g.id==='stop'&&<div><h4 className="fd text-lg">정지 지점 분포 (목표 7.77초)</h4>{D.map(d=><div key={d.l} className="flex items-center gap-2 text-sm py-0.5"><span className="w-20">{d.l}</span><div className="flex-1 h-4 rounded bg-[var(--line)]"><div className="h-full rounded bg-[#F97316]" style={{width:d.n/mx*100+'%'}}/></div><b className="w-8 text-right">{d.n}명</b></div>)}</div>}</div>}
+
+function Host(){const g=GAMES[R.gi],free=R.phase==='lobby'||R.phase==='result';
+ const set=(k,v)=>{R[k]=v;R.tot={};R.res=null;R.phase='lobby'};
+ const tot=Object.entries(R.tot).sort((a,b)=>b[1]-a[1]),top=Math.max(1,...tot.map(t=>t[1]));
+ return <div className="space-y-3">
+ <div className="card flex flex-wrap items-center gap-5"><QR/><div><div className="text-sm text-[var(--mute)]">/host 방 코드</div><div className="fd text-6xl tracking-widest">8051</div></div>
+  <div className="ml-auto flex flex-wrap gap-2">
+   <button className={'btn '+(R.mode==='solo'?'on':'')} disabled={!free} onClick={()=>set('mode','solo')}>개인전</button>
+   <button className={'btn '+(R.mode==='team'?'on':'')} disabled={!free} onClick={()=>set('mode','team')}>팀전 (청·홍·녹·황)</button>
+   <button className={'btn '+(R.bots?'on':'')} disabled={!free} onClick={()=>{R.bots=!R.bots}}>가상 참가자 15명 {R.bots?'ON':'OFF'}</button></div></div>
+ <div className="flex gap-2 overflow-x-auto">{GAMES.map((x,i)=><button key={x.id} disabled={!free} className={'btn whitespace-nowrap '+(i===R.gi?'on':'')} onClick={()=>pick(i)}>{x.e} {x.n}</button>)}<button disabled className="btn whitespace-nowrap border-dashed">＋ 종목 추가 예정</button></div>
+ <div className="card min-h-[300px]">
+  {R.phase==='lobby'&&<div className="space-y-3"><h3 className="fd text-2xl">{g.e} {g.n}</h3><p className="text-[var(--mute)]">{g.d}</p>{g.qt&&<QEdit g={g}/>}{g.lot&&<LotSet/>}
+   <div className="grid sm:grid-cols-2 gap-2">{groups().map(t=><div key={t.k} className="rounded-lg p-2 text-sm" style={{background:t.c+'22'}}><b style={{color:t.c}}>{t.n}</b> {t.ps.length}명<div className="text-[var(--mute)]">{t.ps.map(p=>p.name).join(', ')}</div></div>)}</div>
+   {!plist().length&&<p className="text-[var(--mute)]">참가자가 없어요. 가상 참가자를 켜거나 폰 화면에서 입장하세요.</p>}
+   <button className="btn go fd text-xl" disabled={!plist().length} onClick={start}>경기 시작</button></div>}
+  {R.phase==='count'&&(g.cd?<g.Board/>:<div className="grid place-items-center h-[280px] fd text-[9rem] leading-none">{R.cnt>0?R.cnt:'GO!'}</div>)}
+  {R.phase==='play'&&<div className="space-y-3"><div className="flex items-center gap-3"><h3 className="fd text-2xl">{g.e} {g.n}</h3><span className="ml-auto fd text-2xl tabular-nums">{Math.max(0,g.dur-el()).toFixed(1)}초</span></div><g.Board/></div>}
+  {R.phase==='result'&&<div className="space-y-3"><h3 className="fd text-2xl">{g.e} {g.n} 결과</h3><Result/><button className="btn go" onClick={()=>pick(R.gi)}>다시 하기 / 종목 고르기</button></div>}</div>
+ <div className="card"><h4 className="fd text-lg mb-1">전체 누적 점수</h4>{!tot.length&&<p className="text-sm text-[var(--mute)]">종목이 끝나면 점수가 쌓여요.</p>}
+  {tot.map(([k,v])=>{const f=info(k);return <div key={k} className="flex items-center gap-2 py-0.5 text-sm"><span className="w-20 truncate">{f.n}</span><div className="flex-1 h-4 rounded bg-[var(--line)]"><div className="h-full rounded" style={{width:v/top*100+'%',background:f.c}}/></div><b className="w-10 text-right">{v}점</b></div>})}</div></div>}
+
+function Phone(){const [nm,setNm]=useState(''),[tm,setTm]=useState(0),g=GAMES[R.gi];let body;
+ if(!R.me)body=<div className="h-full flex flex-col justify-center gap-3 p-5"><h3 className="fd text-3xl text-center">플레이팀 입장</h3><p className="text-center text-sm text-[var(--mute)]">방 코드 8051</p>
+  <input value={nm} onChange={e=>setNm(e.target.value)} maxLength={8} placeholder="닉네임" className="rounded-lg border border-[var(--line)] bg-[var(--card)] p-3 text-[16px]"/>
+  {R.mode==='team'?<div className="grid grid-cols-2 gap-2">{TEAMS.map((t,i)=><button key={i} onClick={()=>setTm(i)} className="rounded-lg py-3 fd text-lg text-white" style={{background:t.c,outline:tm===i?'4px solid var(--ink)':'none',outlineOffset:2}}>{t.n}</button>)}</div>:<p className="text-center text-sm text-[var(--mute)]">개인전이라 팀 선택 없이 입장해요.</p>}
+  <button className="btn go fd text-xl" disabled={!nm.trim()} onClick={()=>{R.me={id:'me',name:nm.trim(),team:R.mode==='team'?tm:0}}}>입장하기</button></div>;
+ else if(R.phase==='lobby')body=<div className="h-full grid place-items-center text-center p-6"><div><div className="text-5xl">⏳</div><h3 className="fd text-2xl mt-2">대기실</h3><p className="text-[var(--mute)] mt-1">{R.me.name}님 입장 완료. 진행자가 시작하면 {g.e} {g.n} 이 열려요.</p><p className="mt-3 text-sm">지금 {plist().length}명 참가 중</p></div></div>;
+ else if(R.phase==='result'){const ki=R.res.rank.findIndex(x=>x.k===keyOf(R.me)),pi=R.res.all.findIndex(x=>x.p.id==='me');
+  body=<div className="h-full grid place-items-center text-center p-6"><div><h3 className="fd text-2xl">{g.n}</h3>
+   {R.mode==='team'&&!g.lot&&<p className="fd text-5xl mt-3" style={{color:TEAMS[R.me.team].c}}>{TEAMS[R.me.team].n} {ki+1}위</p>}
+   <p className="mt-3">내 기록 <b>{g.fmt(R.res.all[pi].v)}</b>{g.lot?'':' (개인 '+(pi+1)+'위)'}</p><p className="text-sm text-[var(--mute)] mt-2">다음 종목을 기다려요.</p></div></div>}
+ else body=<div className="relative h-full"><g.Phone/>{R.phase==='count'&&<div className="absolute inset-0 grid place-items-center fd text-9xl bg-[var(--card)]/90">{R.cnt>0?R.cnt:'GO!'}</div>}</div>;
+ return <div className="nz h-full bg-[var(--card)] overflow-y-auto">{body}</div>}
+
+function App(){const [,s]=useState(0),[view,setView]=useState('both');
+ useEffect(()=>{const iv=setInterval(()=>{tick();s(n=>n+1)},50);return()=>clearInterval(iv)},[]);
+ const V=[['board','전광판만'],['both','나란히 보기'],['phone','내 폰만']];
+ const frame=<div className="mx-auto w-[340px] max-w-full h-[640px] rounded-[2rem] border-[8px] border-[var(--ink)] overflow-hidden"><Phone/></div>;
+ return <div className="max-w-6xl mx-auto p-3 space-y-3">
+  <header className="flex flex-wrap items-center gap-2"><h1 className="fd text-3xl">🏁 플레이팀</h1><span className="text-sm text-[var(--mute)]">프로토타입</span>
+   <div className="ml-auto flex gap-1">{V.map(([k,l])=><button key={k} onClick={()=>setView(k)} className={'btn '+(view===k?'on':'')}>{l}</button>)}</div></header>
+  <div className={view==='both'?'grid lg:grid-cols-[1fr_360px] gap-4 items-start':''}>
+   {view!=='phone'&&<Host/>}{view!=='board'&&<div className={view==='phone'?'max-w-sm mx-auto':''}><div className="text-sm text-[var(--mute)] mb-1 text-center">/play 참가자 폰</div>{frame}</div>}</div></div>}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
