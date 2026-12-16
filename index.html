@@ -13,7 +13,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.0.3/qrcode.min.js"></script>
 <style>
 :root{--bg:#EAF2FA;--card:#fff;--ink:#14213D;--mute:#64748B;--line:#D3DEEA;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0E1726;--card:#17233A;--ink:#EAF0FA;--mute:#93A3BD;--line:#2A3A57}}
@@ -573,7 +573,7 @@ function netClient(){if(typeof Peer==='undefined'){NET.state='PeerJS 로드 실�
 let bn=0;NET.bc=()=>{if(NET.client||++bn%2)return;NET.cs.forEach(c=>{if(c.open)c.send(snapStr(c.pid))})};
 if(NET.client)netClient();else netHost();
 function QR2(){const u=JOINURL();return React.useMemo(()=>{let m=null;try{m=qrcode(0,'M');m.addData(u);m.make()}catch(e){m=null}
- return <div className='text-center'>{m?<svg viewBox={'0 0 '+(m.getModuleCount()+2)+' '+(m.getModuleCount()+2)} className='w-28 h-28 rounded bg-white' shapeRendering='crispEdges'>{Array.from({length:m.getModuleCount()**2},(_,i)=>{const n=m.getModuleCount(),x=i%n,y=Math.floor(i/n);return m.isDark(y,x)&&<rect key={i} x={x+1} y={y+1} width='1' height='1' fill='#14213D'/>})}</svg>:<QR/>}<div className='text-[10px] text-[var(--mute)] max-w-[7rem] break-all'>{u}</div></div>},[u])}
+ return <div className='text-center'>{m?<svg viewBox={'0 0 '+(m.getModuleCount()+2)+' '+(m.getModuleCount()+2)} className='w-28 h-28 rounded bg-white' shapeRendering='crispEdges'>{Array.from({length:m.getModuleCount()**2},(_,i)=>{const n=m.getModuleCount(),x=i%n,y=Math.floor(i/n);return m.isDark(y,x)&&<rect key={i} x={x+1} y={y+1} width='1' height='1' fill='#14213D'/>})}</svg>:<img alt='QR' className='w-28 h-28 rounded bg-white' src={'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data='+encodeURIComponent(u)}/>}<div className='text-[10px] text-[var(--mute)] max-w-[7rem] break-all'>{u}</div></div>},[u])}
 ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
 </script>
 </body>
