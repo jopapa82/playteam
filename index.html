@@ -12,6 +12,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <style>
 :root{--bg:#EAF2FA;--card:#fff;--ink:#14213D;--mute:#64748B;--line:#D3DEEA;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0E1726;--card:#17233A;--ink:#EAF0FA;--mute:#93A3BD;--line:#2A3A57}}
@@ -35,7 +37,7 @@ const TOT=7.77,rnd=Math.random,gauss=()=>(rnd()+rnd()+rnd()-1.5)*1.6;
 // 전역 방 상태(프로토타입). 실서비스에서는 서버 소켓 상태로 대체
 const R={mode:'team',bots:true,me:null,phase:'lobby',gi:0,t0:0,cnt:3,live:{},stops:{},res:null,tot:{},
  bl:NAMES.map((n,i)=>({id:'b'+i,name:n,team:i%4,bot:1,s:.6+rnd()*.8}))};
-const rawList=()=>[...(R.me?[R.me]:[]),...(R.bots?R.bl:[])];
+const rawList=()=>[...(R.me?[R.me]:[]),...(R.rem||[]),...(R.bots?R.bl:[])];
 const plist=()=>{const a=rawList();return R.only?a.filter(p=>R.only.includes(p.id)):a};
 // 출전 인원 제한(cap): 팀전은 팀당 cap/4명, 개인전은 앞에서 cap명 (내 폰 참가자가 항상 먼저 포함)
 const capSel=n=>{const a=rawList(),o=[],c={};if(R.mode==='team')a.forEach(p=>{c[p.team]=(c[p.team]||0)+1;if(c[p.team]<=n/4)o.push(p.id)});else a.slice(0,n).forEach(p=>o.push(p.id));return o};
@@ -95,7 +97,7 @@ const QS={ox:[{q:'문어의 심장은 3개다.',a:'O'},{q:'번개는 같은 곳�
  mc:[{q:'태양계에서 가장 큰 행성은?',o:['토성','목성','천왕성','해왕성'],a:1},{q:'훈민정음을 만든 왕은?',o:['태조','세종대왕','정조','영조'],a:1},{q:'물의 화학식은?',o:['CO2','O2','H2O','NaCl'],a:2},{q:'올림픽은 몇 년마다 열릴까?',o:['2년','3년','4년','5년'],a:2},{q:'세계에서 가장 높은 산은?',o:['K2','에베레스트','백두산','킬리만자로'],a:1}]};
 const ak=(p,i)=>p.id+'_'+i;
 const qpos=(g,e)=>{const S=g.qt+2,f=Math.floor(e/S),w=e-f*S;return{i:Math.min(f,Math.max(0,QS[g.id].length-1)),w,open:w<g.qt}};
-const answer=(p,g,i,c,w)=>{const k=ak(p,i),q=QS[g.id][i];if(!q||R.ans[k]!=null||w>=g.qt)return;R.ans[k]=c;if(c===q.a){const pt=100+Math.floor(g.qt-w)*10;R.got[k]=pt;R.live[p.id]=(R.live[p.id]||0)+pt}else R.got[k]=0};
+const answer=(p,g,i,c,w)=>{if(NET.client&&p.id==='me'){NET.send({t:'ans',i,c});return}const k=ak(p,i),q=QS[g.id][i];if(!q||R.ans[k]!=null||w>=g.qt)return;R.ans[k]=c;if(c===q.a){const pt=100+Math.floor(g.qt-w)*10;R.got[k]=pt;R.live[p.id]=(R.live[p.id]||0)+pt}else R.got[k]=0};
 const quizInit=p=>{R.live[p.id]=0;R.ans={};R.got={}};
 const quizEnd=e=>{const g=GAMES[R.gi];return e>=QS[g.id].length*(g.qt+2)};
 const quizBot=(b,e)=>{const g=GAMES[R.gi],{i,w,open}=qpos(g,e),q=QS[g.id][i];if(!q||!open||R.ans[ak(b,i)]!=null||rnd()>.006*b.s)return;const ok=rnd()<.45+.25*b.s;answer(b,g,i,g.mc?(ok?q.a:(q.a+1+Math.floor(rnd()*3))%4):(ok?q.a:q.a==='O'?'X':'O'),w)};
@@ -160,7 +162,7 @@ const alkInit=p=>{R.live[p.id]=0;if(p.id!==plist()[0].id)return;const gs=groups(
  else gs.forEach((g,i)=>{const a=i/gs.length*6.283;st.push({id:st.length,x:500+330*Math.cos(a),y:500+330*Math.sin(a),vx:0,vy:0,team:g.ps[0].team,own:g.ps[0].id,alive:1,last:null})});
  R.alk={st,shots:{}}};
 const alkEnd=e=>{const A=R.alk;A&&phys(A.st,.97,15,AR,a=>a.x<0||a.x>1000||a.y<0||a.y>1000,a=>{if(a.last!=null&&foe(a,a.last))R.live[a.last]=(R.live[a.last]||0)+1});return e>=40};
-const shoot=(id,sid,ux,uy,d)=>{const A=R.alk,s=A&&A.st[sid];if(R.phase!=='play'||!s||!canShoot(id,s)||(A.shots[id]||0)>=3||Math.hypot(s.vx,s.vy)>0)return;A.shots[id]=(A.shots[id]||0)+1;const v=Math.min(d,200)*8;s.vx=ux*v;s.vy=uy*v;s.last=id};
+const shoot=(id,sid,ux,uy,d)=>{if(NET.client&&id==='me'){NET.send({t:'shoot',sid,ux,uy,d});return}const A=R.alk,s=A&&A.st[sid];if(R.phase!=='play'||!s||!canShoot(id,s)||(A.shots[id]||0)>=3||Math.hypot(s.vx,s.vy)>0)return;A.shots[id]=(A.shots[id]||0)+1;const v=Math.min(d,200)*8;s.vx=ux*v;s.vy=uy*v;s.last=id};
 const alkBot=b=>{const A=R.alk;if(!A||rnd()>.015*b.s||(A.shots[b.id]||0)>=3)return;const m=A.st.filter(s=>canShoot(b.id,s)),s=m[Math.floor(rnd()*m.length)];if(!s)return;const a=Math.atan2(500-s.y,500-s.x)+(rnd()-.5)*1.4;shoot(b.id,s.id,Math.cos(a),Math.sin(a),60+rnd()*140)};
 function AlkSvg({A,sel,cur,mine,...h}){return <svg viewBox='0 0 1000 1000' className='w-full rounded-lg' style={{background:'#E3B66B',touchAction:'none'}} {...h}>
  <path d={Array.from({length:9},(_,i)=>'M'+i*125+' 0V1000M0 '+i*125+'H1000').join('')} stroke='#8A5A1A' strokeWidth='3' fill='none'/>
@@ -179,7 +181,7 @@ function AlkPhone(){const A=R.alk,[sel,setSel]=useState(null),[cur,setCur]=useSt
 const CR=26,HC={x:300,y:220},ch=s=>dist(s,HC);
 const curInit=p=>{R.live[p.id]=0;if(p.id===plist()[0].id)R.cur={st:[],th:{}}};
 const curEnd=e=>{const C=R.cur;if(C){phys(C.st,.992,8,CR,a=>a.x<0||a.x>600||a.y<0,()=>{});C.st.forEach(s=>{if(s.alive&&!s.vx&&!s.vy&&s.y>700)s.alive=0})}return e>=40};
-const throwC=(id,ux,uy,d)=>{const C=R.cur;if(R.phase!=='play'||!C||C.th[id]||el()>30)return;C.th[id]=1;const y=-Math.max(.35,Math.abs(uy)),n=Math.hypot(ux,y),v=Math.min(d,200)*3.2;C.st.push({id:C.st.length,x:300,y:900,vx:ux/n*v,vy:y/n*v,team:teamOf(id),own:id,alive:1,last:null})};
+const throwC=(id,ux,uy,d)=>{if(NET.client&&id==='me'){NET.send({t:'throw',ux,uy,d});return}const C=R.cur;if(R.phase!=='play'||!C||C.th[id]||el()>30)return;C.th[id]=1;const y=-Math.max(.35,Math.abs(uy)),n=Math.hypot(ux,y),v=Math.min(d,200)*3.2;C.st.push({id:C.st.length,x:300,y:900,vx:ux/n*v,vy:y/n*v,team:teamOf(id),own:id,alive:1,last:null})};
 const curBot=b=>{const C=R.cur;if(!C||C.th[b.id]||el()>29||rnd()>.012*b.s)return;const a=-Math.PI/2+(rnd()-.5)*.25;throwC(b.id,Math.cos(a),Math.sin(a),110+rnd()*55)};
 const curVal=p=>{const C=R.cur;if(!C)return 0;const L=C.st.filter(s=>s.alive).sort((a,b)=>ch(a)-ch(b)),i=L.findIndex(s=>s.own===p.id);return i<0?0:C.st.length-i};
 function CurlSvg({C,aim,...h}){return <svg viewBox='0 0 600 1100' className='w-full rounded-lg' style={{background:'#DDF1F9',touchAction:'none'}} {...h}>
@@ -503,7 +505,7 @@ function Host(){const g=GAMES[R.gi],free=R.phase==='lobby'||R.phase==='result';
  const set=(k,v)=>{R[k]=v;R.tot={};R.res=null;R.phase='lobby'};
  const tot=Object.entries(R.tot).sort((a,b)=>b[1]-a[1]),top=Math.max(1,...tot.map(t=>t[1]));
  return <div className="space-y-3">
- <div className="card flex flex-wrap items-center gap-5"><QR/><div><div className="text-sm text-[var(--mute)]">/host 방 코드</div><div className="fd text-6xl tracking-widest">8051</div></div>
+ <div className="card flex flex-wrap items-center gap-5"><QR2/><div><div className="text-sm text-[var(--mute)]">방 코드 · 폰 접속 {(R.rem||[]).length}명 · {NET.state==='ok'?'연결 준비됨':NET.state||'연결 준비 중'}</div><div className="fd text-6xl tracking-widest">{R.code}</div></div>
   <div className="ml-auto flex flex-wrap gap-2">
    <button className={'btn '+(R.mode==='solo'?'on':'')} disabled={!free} onClick={()=>set('mode','solo')}>개인전</button>
    <button className={'btn '+(R.mode==='team'?'on':'')} disabled={!free} onClick={()=>set('mode','team')}>팀전 (청·홍·녹·황)</button>
@@ -521,7 +523,7 @@ function Host(){const g=GAMES[R.gi],free=R.phase==='lobby'||R.phase==='result';
   {tot.map(([k,v])=>{const f=info(k);return <div key={k} className="flex items-center gap-2 py-0.5 text-sm"><span className="w-20 truncate">{f.n}</span><div className="flex-1 h-4 rounded bg-[var(--line)]"><div className="h-full rounded" style={{width:v/top*100+'%',background:f.c}}/></div><b className="w-10 text-right">{v}점</b></div>})}</div></div>}
 
 function Phone(){const [nm,setNm]=useState(''),[tm,setTm]=useState(0),g=GAMES[R.gi];let body;
- if(!R.me)body=<div className="h-full flex flex-col justify-center gap-3 p-5"><h3 className="fd text-3xl text-center">플레이팀 입장</h3><p className="text-center text-sm text-[var(--mute)]">방 코드 8051</p>
+ if(!R.me)body=<div className="h-full flex flex-col justify-center gap-3 p-5"><h3 className="fd text-3xl text-center">플레이팀 입장</h3><p className="text-center text-sm text-[var(--mute)]">방 코드 {R.code} · {NET.client?(NET.state==='ok'?'연결됨':NET.state||'연결 중...'):'테스트 모드'}</p>
   <input value={nm} onChange={e=>setNm(e.target.value)} maxLength={8} placeholder="닉네임" className="rounded-lg border border-[var(--line)] bg-[var(--card)] p-3 text-[16px]"/>
   {R.mode==='team'?<div className="grid grid-cols-2 gap-2">{TEAMS.map((t,i)=><button key={i} onClick={()=>setTm(i)} className="rounded-lg py-3 fd text-lg text-white" style={{background:t.c,outline:tm===i?'4px solid var(--ink)':'none',outlineOffset:2}}>{t.n}</button>)}</div>:<p className="text-center text-sm text-[var(--mute)]">개인전이라 팀 선택 없이 입장해요.</p>}
   <button className="btn go fd text-xl" disabled={!nm.trim()} onClick={()=>{R.me={id:'me',name:nm.trim(),team:R.mode==='team'?tm:0}}}>입장하기</button></div>;
@@ -533,15 +535,45 @@ function Phone(){const [nm,setNm]=useState(''),[tm,setTm]=useState(0),g=GAMES[R.
  else body=<div className="relative h-full"><g.Phone/>{R.phase==='count'&&<div className="absolute inset-0 grid place-items-center fd text-9xl bg-[var(--card)]/90">{R.cnt>0?R.cnt:'GO!'}</div>}</div>;
  return <div className="nz h-full bg-[var(--card)] overflow-y-auto">{body}</div>}
 
-function App(){const [,s]=useState(0),[view,setView]=useState('both');
- useEffect(()=>{const iv=setInterval(()=>{tick();s(n=>n+1)},50);return()=>clearInterval(iv)},[]);
+function App(){const [,s]=useState(0),[view,setView]=useState(NET.client?'phone':'both');
+ useEffect(()=>{const iv=setInterval(()=>{if(!NET.client)tick();NET.bc&&NET.bc();s(n=>n+1)},50);return()=>clearInterval(iv)},[]);
  const V=[['board','전광판만'],['both','나란히 보기'],['phone','내 폰만']];
  const frame=<div className="mx-auto w-[340px] max-w-full h-[640px] rounded-[2rem] border-[8px] border-[var(--ink)] overflow-hidden"><Phone/></div>;
  return <div className="max-w-6xl mx-auto p-3 space-y-3">
   <header className="flex flex-wrap items-center gap-2"><h1 className="fd text-3xl">🏁 플레이팀</h1><span className="text-sm text-[var(--mute)]">프로토타입</span>
-   <div className="ml-auto flex gap-1">{V.map(([k,l])=><button key={k} onClick={()=>setView(k)} className={'btn '+(view===k?'on':'')}>{l}</button>)}</div></header>
+   <div className="ml-auto flex gap-1">{!NET.client&&V.map(([k,l])=><button key={k} onClick={()=>setView(k)} className={'btn '+(view===k?'on':'')}>{l}</button>)}</div></header>
   <div className={view==='both'?'grid lg:grid-cols-[1fr_360px] gap-4 items-start':''}>
    {view!=='phone'&&<Host/>}{view!=='board'&&<div className={view==='phone'?'max-w-sm mx-auto':''}><div className="text-sm text-[var(--mute)] mb-1 text-center">/play 참가자 폰</div>{frame}</div>}</div></div>}
+/* ===== PeerJS 실제 폰 연결: 컴퓨터 전광판=호스트(계산 담당), 폰=?room=코드 로 접속해 입력만 전송 ===== */
+const ROOM=new URLSearchParams(location.search).get('room');
+const NET={client:!!ROOM,state:'',n:0,cs:[],send:()=>{},bc:null,joined:0};
+R.rem=[];R.code=ROOM||String(1000+Math.floor(rnd()*9000));
+const JOINURL=()=>location.origin+location.pathname+'?room='+R.code;
+const snapStr=pid=>{const o={ph:R.phase,cnt:R.cnt,gi:R.gi,mode:R.mode,el:R.phase==='count'||R.phase==='play'?el():0,live:R.live,stops:R.stops,ans:R.ans||{},got:R.got||{},alk:R.alk,cur:R.cur,duck:R.duck&&{d:R.duck.d.map(k=>({i:k.i,id:k.id,l:k.l}))},res:R.res,tot:R.tot,lot:R.lot,only:R.only,pl:rawList(),nq:[QS.ox.length,QS.mc.length]};
+ let j=JSON.stringify(o).split('"me"').join('"hm"').split('"me_').join('"hm_');return pid?j.split('"'+pid+'"').join('"me"').split('"'+pid+'_').join('"me_'):j};
+const onMsg=(c,m)=>{const p=R.rem.find(x=>x.id===c.pid),g=GAMES[R.gi];
+ if(m.t==='join'&&!p){c.pid='p'+(++NET.n);R.rem.push({id:c.pid,name:String(m.name).slice(0,8),team:R.mode==='team'?(+m.team||0)%4:0,remote:1});return}
+ if(!p)return;
+ if(m.t==='in'&&R.phase==='play'){if(['tap','shout','blow'].includes(g.id)&&m.live>(R.live[p.id]||0)&&m.live<=(R.live[p.id]||0)+40)R.live[p.id]=m.live;if(g.id==='stop'&&m.stop!=null&&R.stops[p.id]==null)R.stops[p.id]=m.stop}
+ else if(m.t==='ans'){const q=g.qt&&qpos(g,el());if(q&&q.open&&q.i===m.i)answer(p,g,q.i,m.c,q.w)}
+ else if(m.t==='shoot')shoot(p.id,m.sid,m.ux,m.uy,m.d);else if(m.t==='throw')throwC(p.id,m.ux,m.uy,m.d)};
+function netHost(){if(typeof Peer==='undefined'){NET.state='PeerJS 로드 실패';return}
+ const pr=new Peer('playteam-'+R.code);pr.on('open',()=>{NET.state='ok'});
+ pr.on('error',e=>{if(e.type==='unavailable-id'){pr.destroy();R.code=String(1000+Math.floor(rnd()*9000));netHost()}else NET.state='오류: '+e.type});
+ pr.on('connection',c=>{NET.cs.push(c);c.on('data',m=>onMsg(c,m));c.on('close',()=>{NET.cs=NET.cs.filter(x=>x!==c);R.rem=R.rem.filter(p=>p.id!==c.pid)})})}
+const applySnap=s=>{const first=s.ph==='count'&&R.phase!=='count',lm=(R.live||{}).me,ls=(R.stops||{}).me;
+ Object.assign(R,{phase:s.ph,cnt:s.cnt,gi:s.gi,mode:s.mode,live:s.live,stops:s.stops,ans:s.ans,got:s.got,alk:s.alk,cur:s.cur,duck:s.duck,res:s.res,tot:s.tot,lot:s.lot,only:s.only,bots:false,rem:s.pl.filter(p=>p.id!=='me'),t0:performance.now()-s.el*1000});
+ if(!first&&s.ph==='play'){if(lm>(R.live.me||0))R.live.me=lm;if(ls!=null&&R.stops.me==null)R.stops.me=ls}
+ while(QS.ox.length>s.nq[0])QS.ox.pop();while(QS.ox.length<s.nq[0])QS.ox.push({q:'',a:'O'});while(QS.mc.length>s.nq[1])QS.mc.pop();while(QS.mc.length<s.nq[1])QS.mc.push({q:'',o:[],a:0});
+ if(R.me&&!NET.joined&&NET.state==='ok'){NET.joined=1;NET.send({t:'join',name:R.me.name,team:R.me.team})}};
+function netClient(){if(typeof Peer==='undefined'){NET.state='PeerJS 로드 실패';return}
+ const pr=new Peer();pr.on('error',e=>{NET.state='오류: '+e.type});
+ pr.on('open',()=>{const c=pr.connect('playteam-'+R.code,{reliable:true});c.on('open',()=>{NET.state='ok';NET.send=m=>{if(c.open)c.send(m)}});c.on('data',d=>applySnap(JSON.parse(d)));c.on('close',()=>{NET.state='연결 끊김(새로고침)'});
+  setInterval(()=>{if(R.me&&R.phase==='play'&&NET.state==='ok')NET.send({t:'in',live:R.live.me,stop:R.stops.me})},100)})}
+let bn=0;NET.bc=()=>{if(NET.client||++bn%2)return;NET.cs.forEach(c=>{if(c.open)c.send(snapStr(c.pid))})};
+if(NET.client)netClient();else netHost();
+function QR2(){const u=JOINURL();return React.useMemo(()=>{let m=null;try{m=qrcode(0,'M');m.addData(u);m.make()}catch(e){m=null}
+ return <div className='text-center'>{m?<svg viewBox={'0 0 '+(m.getModuleCount()+2)+' '+(m.getModuleCount()+2)} className='w-28 h-28 rounded bg-white' shapeRendering='crispEdges'>{Array.from({length:m.getModuleCount()**2},(_,i)=>{const n=m.getModuleCount(),x=i%n,y=Math.floor(i/n);return m.isDark(y,x)&&<rect key={i} x={x+1} y={y+1} width='1' height='1' fill='#14213D'/>})}</svg>:<QR/>}<div className='text-[10px] text-[var(--mute)] max-w-[7rem] break-all'>{u}</div></div>},[u])}
 ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
 </script>
 </body>
