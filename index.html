@@ -12,7 +12,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.0.3/qrcode.min.js"></script>
 <style>
 :root{--bg:#EAF2FA;--card:#fff;--ink:#14213D;--mute:#64748B;--line:#D3DEEA;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -526,8 +527,8 @@ function Phone(){const [nm,setNm]=useState(''),[tm,setTm]=useState(0),g=GAMES[R.
  if(!R.me)body=<div className="h-full flex flex-col justify-center gap-3 p-5"><h3 className="fd text-3xl text-center">플레이팀 입장</h3><p className="text-center text-sm text-[var(--mute)]">방 코드 {R.code} · {NET.client?(NET.state==='ok'?'연결됨':NET.state||'연결 중...'):'테스트 모드'}</p>
   <input value={nm} onChange={e=>setNm(e.target.value)} maxLength={8} placeholder="닉네임" className="rounded-lg border border-[var(--line)] bg-[var(--card)] p-3 text-[16px]"/>
   {R.mode==='team'?<div className="grid grid-cols-2 gap-2">{TEAMS.map((t,i)=><button key={i} onClick={()=>setTm(i)} className="rounded-lg py-3 fd text-lg text-white" style={{background:t.c,outline:tm===i?'4px solid var(--ink)':'none',outlineOffset:2}}>{t.n}</button>)}</div>:<p className="text-center text-sm text-[var(--mute)]">개인전이라 팀 선택 없이 입장해요.</p>}
-  <button className="btn go fd text-xl" disabled={!nm.trim()} onClick={()=>{R.me={id:'me',name:nm.trim(),team:R.mode==='team'?tm:0}}}>입장하기</button></div>;
- else if(R.phase==='lobby')body=<div className="h-full grid place-items-center text-center p-6"><div><div className="text-5xl">⏳</div><h3 className="fd text-2xl mt-2">대기실</h3><p className="text-[var(--mute)] mt-1">{R.me.name}님 입장 완료. 진행자가 시작하면 {g.e} {g.n} 이 열려요.</p><p className="mt-3 text-sm">지금 {plist().length}명 참가 중</p></div></div>;
+  <button className="btn go fd text-xl" disabled={!nm.trim()||(NET.client&&NET.state!=='ok')} onClick={()=>{R.me={id:'me',name:nm.trim(),team:R.mode==='team'?tm:0}}}>{NET.client&&NET.state!=='ok'?'연결 중... (전광판과 연결되면 입장 가능)':'입장하기'}</button></div>;
+ else if(R.phase==='lobby')body=<div className="h-full grid place-items-center text-center p-6"><div><div className="text-5xl">⏳</div><h3 className="fd text-2xl mt-2">대기실</h3><p className="text-[var(--mute)] mt-1">{NET.client&&!NET.reg?'전광판에 아직 등록되지 않았어요. 연결 확인 중... (계속 이러면 전광판과 같은 와이파이로 바꿔 보세요)':R.me.name+'님 입장 완료.'} 진행자가 시작하면 {g.e} {g.n} 이 열려요.</p><p className="mt-3 text-sm">지금 {plist().length}명 참가 중</p></div></div>;
  else if(R.phase==='result'){const ki=R.res.rank.findIndex(x=>x.k===keyOf(R.me)),pi=R.res.all.findIndex(x=>x.p.id==='me');
   body=<div className="h-full grid place-items-center text-center p-6"><div><h3 className="fd text-2xl">{g.n}</h3>
    {R.mode==='team'&&!g.lot&&<p className="fd text-5xl mt-3" style={{color:TEAMS[R.me.team].c}}>{TEAMS[R.me.team].n} {ki+1}위</p>}
@@ -548,6 +549,8 @@ function App(){const [,s]=useState(0),[view,setView]=useState(NET.client?'phone'
 const ROOM=new URLSearchParams(location.search).get('room');
 const NET={client:!!ROOM,state:'',n:0,cs:[],send:()=>{},bc:null,joined:0};
 R.rem=[];R.code=ROOM||String(1000+Math.floor(rnd()*9000));
+const MY_TURN=[];/* 다른 네트워크끼리 연결이 안 될 때: {urls:'turn:주소',username:'아이디',credential:'비밀번호'} 를 여기 추가 */
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},...MY_TURN]};
 const JOINURL=()=>location.origin+location.pathname+'?room='+R.code;
 const snapStr=pid=>{const o={ph:R.phase,cnt:R.cnt,gi:R.gi,mode:R.mode,el:R.phase==='count'||R.phase==='play'?el():0,live:R.live,stops:R.stops,ans:R.ans||{},got:R.got||{},alk:R.alk,cur:R.cur,duck:R.duck&&{d:R.duck.d.map(k=>({i:k.i,id:k.id,l:k.l}))},res:R.res,tot:R.tot,lot:R.lot,only:R.only,pl:rawList(),nq:[QS.ox.length,QS.mc.length]};
  let j=JSON.stringify(o).split('"me"').join('"hm"').split('"me_').join('"hm_');return pid?j.split('"'+pid+'"').join('"me"').split('"'+pid+'_').join('"me_'):j};
@@ -558,20 +561,40 @@ const onMsg=(c,m)=>{const p=R.rem.find(x=>x.id===c.pid),g=GAMES[R.gi];
  else if(m.t==='ans'){const q=g.qt&&qpos(g,el());if(q&&q.open&&q.i===m.i)answer(p,g,q.i,m.c,q.w)}
  else if(m.t==='shoot')shoot(p.id,m.sid,m.ux,m.uy,m.d);else if(m.t==='throw')throwC(p.id,m.ux,m.uy,m.d)};
 function netHost(){if(typeof Peer==='undefined'){NET.state='PeerJS 로드 실패';return}
- const pr=new Peer('playteam-'+R.code);pr.on('open',()=>{NET.state='ok'});
+ const pr=new Peer('playteam-'+R.code,{config:ICE});pr.on('open',()=>{NET.state='ok'});
  pr.on('error',e=>{if(e.type==='unavailable-id'){pr.destroy();R.code=String(1000+Math.floor(rnd()*9000));netHost()}else NET.state='오류: '+e.type});
  pr.on('connection',c=>{NET.cs.push(c);c.on('data',m=>onMsg(c,m));c.on('close',()=>{NET.cs=NET.cs.filter(x=>x!==c);R.rem=R.rem.filter(p=>p.id!==c.pid)})})}
 const applySnap=s=>{const first=s.ph==='count'&&R.phase!=='count',lm=(R.live||{}).me,ls=(R.stops||{}).me;
- Object.assign(R,{phase:s.ph,cnt:s.cnt,gi:s.gi,mode:s.mode,live:s.live,stops:s.stops,ans:s.ans,got:s.got,alk:s.alk,cur:s.cur,duck:s.duck,res:s.res,tot:s.tot,lot:s.lot,only:s.only,bots:false,rem:s.pl.filter(p=>p.id!=='me'),t0:performance.now()-s.el*1000});
+ Object.assign(R,{phase:s.ph,cnt:s.cnt,gi:s.gi,mode:s.mode,live:s.live,stops:s.stops,ans:s.ans,got:s.got,alk:s.alk,cur:s.cur,duck:s.duck,res:s.res,tot:s.tot,lot:s.lot,only:s.only,bots:false,rem:s.pl?s.pl.filter(p=>p.id!=='me'):R.rem,t0:performance.now()-s.el*1000});
  if(!first&&s.ph==='play'){if(lm>(R.live.me||0))R.live.me=lm;if(ls!=null&&R.stops.me==null)R.stops.me=ls}
  while(QS.ox.length>s.nq[0])QS.ox.pop();while(QS.ox.length<s.nq[0])QS.ox.push({q:'',a:'O'});while(QS.mc.length>s.nq[1])QS.mc.pop();while(QS.mc.length<s.nq[1])QS.mc.push({q:'',o:[],a:0});
- if(R.me&&!NET.joined&&NET.state==='ok'){NET.joined=1;NET.send({t:'join',name:R.me.name,team:R.me.team})}};
+ NET.reg=!!s.reg;if(R.me&&!NET.reg&&NET.state==='ok'&&performance.now()-(NET.jt||0)>2000){NET.jt=performance.now();NET.send({t:'join',name:R.me.name,team:R.me.team})}};
 function netClient(){if(typeof Peer==='undefined'){NET.state='PeerJS 로드 실패';return}
- const pr=new Peer();pr.on('error',e=>{NET.state='오류: '+e.type});
+ const pr=new Peer(undefined,{config:ICE});pr.on('error',e=>{NET.state='오류: '+e.type});
  pr.on('open',()=>{const c=pr.connect('playteam-'+R.code,{reliable:true});c.on('open',()=>{NET.state='ok';NET.send=m=>{if(c.open)c.send(m)}});c.on('data',d=>applySnap(JSON.parse(d)));c.on('close',()=>{NET.state='연결 끊김(새로고침)'});
   setInterval(()=>{if(R.me&&R.phase==='play'&&NET.state==='ok')NET.send({t:'in',live:R.live.me,stop:R.stops.me})},100)})}
-let bn=0;NET.bc=()=>{if(NET.client||++bn%2)return;NET.cs.forEach(c=>{if(c.open)c.send(snapStr(c.pid))})};
-if(NET.client)netClient();else netHost();
+/* ===== Firebase Realtime Database 중계: 폰(데이터망)와 컴퓨터가 서로 다른 네트워크여도 연결 ===== */
+const FB={apiKey:'AIzaSyDEUjXg2VmEWjSnbO0kBkNEMm_ezsoX-iI',authDomain:'playteam-efe70.firebaseapp.com',databaseURL:'https://playteam-efe70-default-rtdb.asia-southeast1.firebasedatabase.app',projectId:'playteam-efe70',storageBucket:'playteam-efe70.firebasestorage.app',messagingSenderId:'269598598829',appId:'1:269598598829:web:b0f181d1eb911d8cea4824'};
+let DB=null;const dbOk=()=>{try{if(!DB){firebase.initializeApp(FB);DB=firebase.database()}return true}catch(e){NET.state='Firebase 로드 실패';return false}};
+const snapStr2=pid=>{const g=GAMES[R.gi],ph=R.phase,pre=pid+'_',mine=o=>{const r={};for(const k in o)if(k===pid||k.startsWith(pre))r[k]=o[k];return r},
+ pl=ph==='lobby'?rawList():ph==='result'?plist():undefined,
+ st=a=>a&&{st:a.st.map(s=>({id:s.id,x:Math.round(s.x),y:Math.round(s.y),team:s.team,own:s.own,alive:s.alive})),shots:a.shots?(pid?mine(a.shots):{}):undefined,th:a.th?(pid?mine(a.th):{}):undefined};
+ const o={ph,cnt:R.cnt,gi:R.gi,mode:R.mode,el:ph==='count'||ph==='play'?+el().toFixed(2):0,reg:!!pid,live:pid?mine(R.live):{},stops:pid?mine(R.stops):{},ans:pid?mine(R.ans||{}):{},got:pid?mine(R.got||{}):{},
+  alk:g.id==='alk'&&ph!=='lobby'?st(R.alk):undefined,cur:g.id==='curl'&&ph!=='lobby'?st(R.cur):undefined,duck:g.lot&&R.duck?{d:R.duck.d.map(k=>({i:k.i,id:k.id,l:k.l}))}:undefined,res:ph==='result'?R.res:undefined,lot:R.lot,pl,nq:[QS.ox.length,QS.mc.length]};
+ const j=JSON.stringify(o).split('"me"').join('"hm"').split('"me_').join('"hm_');return pid?j.split('"'+pid+'"').join('"me"').split('"'+pid+'_').join('"me_'):j};
+function netHost2(){if(!dbOk())return;
+ DB.ref('rooms/'+R.code+'/h').once('value').then(s=>{if(s.val()){R.code=String(1000+Math.floor(rnd()*9000));return netHost2()}
+  const rf=DB.ref('rooms/'+R.code);rf.set({h:Date.now()});rf.onDisconnect().remove();NET.state='ok';
+  rf.child('in').on('child_added',x=>{let m;try{m=JSON.parse(x.val())}catch(e){return}x.ref.remove();let c=NET.cs.find(y=>y.cid===m.c);if(!c){c={cid:m.c,open:true,send:j=>rf.child('s/'+m.c).set(j)};NET.cs.push(c)}if(m.t!=='hi')onMsg(c,m)});
+  rf.child('p').on('child_removed',x=>{const c=NET.cs.find(y=>y.cid===x.key);if(c){NET.cs=NET.cs.filter(y=>y!==c);R.rem=R.rem.filter(p=>p.id!==c.pid)}rf.child('s/'+x.key).remove()})}).catch(e=>{NET.state='오류: '+(e.code||e.message)})}
+function netClient2(){if(!dbOk())return;const cid=Math.random().toString(36).slice(2,10),rf=DB.ref('rooms/'+R.code);
+ rf.child('h').once('value').then(s=>{if(!s.val()){NET.state='방을 찾을 수 없어요 (코드 확인, 전광판 새로고침 여부)';return}
+  const push=m=>rf.child('in').push(JSON.stringify(Object.assign({c:cid},m)));NET.send=push;NET.state='ok';
+  DB.ref('.info/connected').on('value',x=>{if(x.val()){const pr=rf.child('p/'+cid);pr.set(1);pr.onDisconnect().remove();push({t:'hi'})}});
+  rf.child('s/'+cid).on('value',x=>{const v=x.val();if(v)applySnap(JSON.parse(v))});
+  let last='';setInterval(()=>{if(R.me&&R.phase==='play'){const k=R.live.me+'|'+R.stops.me;if(k!==last){last=k;push({t:'in',live:R.live.me,stop:R.stops.me})}}},250)}).catch(e=>{NET.state='오류: '+(e.code||e.message)})}
+let bn=0;NET.bc=()=>{if(NET.client||++bn%3)return;NET.cs.forEach(c=>{if(!c.open)return;const j=snapStr2(c.pid);if(j!==c.last){c.last=j;c.send(j)}})};
+if(NET.client)netClient2();else netHost2();
 function QR2(){const u=JOINURL();return React.useMemo(()=>{let m=null;try{m=qrcode(0,'M');m.addData(u);m.make()}catch(e){m=null}
  return <div className='text-center'>{m?<svg viewBox={'0 0 '+(m.getModuleCount()+2)+' '+(m.getModuleCount()+2)} className='w-28 h-28 rounded bg-white' shapeRendering='crispEdges'>{Array.from({length:m.getModuleCount()**2},(_,i)=>{const n=m.getModuleCount(),x=i%n,y=Math.floor(i/n);return m.isDark(y,x)&&<rect key={i} x={x+1} y={y+1} width='1' height='1' fill='#14213D'/>})}</svg>:<img alt='QR' className='w-28 h-28 rounded bg-white' src={'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data='+encodeURIComponent(u)}/>}<div className='text-[10px] text-[var(--mute)] max-w-[7rem] break-all'>{u}</div></div>},[u])}
 ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
